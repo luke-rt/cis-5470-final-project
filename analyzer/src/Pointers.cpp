@@ -242,7 +242,7 @@ void FunctionAnalyzer::storeMemory(const StoreInst *Store, State &St) const {
       clobberMemory(RP, St, true);
   }
   if (P.Unknown) {
-    clobberMemory(PointsTo::unknown(), St);
+    clobberMemory(P, St);
     return;
   }
   const DataLayout &DL = F.getParent()->getDataLayout();

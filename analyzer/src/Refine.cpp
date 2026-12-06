@@ -102,7 +102,7 @@ void FunctionAnalyzer::refineValue(State &St, const Value *V, Interval I, const 
     St.set(SExt, I);
     V = SExt->getOperand(0);
   }
-  if (!isa<Instruction>(V)) {
+  if (!isa<Instruction>(V) && !isa<Argument>(V)) {
     return;
   }
 
@@ -234,7 +234,7 @@ void FunctionAnalyzer::refinePointerEdge(State &St, const ICmpInst *Cmp, CmpInst
     return;
   }
   for (auto [V, New] : {std::pair<const Value *, PointsTo>{Ops[0], NA}, {Ops[1], NB}}) {
-    if (!isa<Instruction>(V))
+    if (!isa<Instruction>(V) && !isa<Argument>(V))
       continue;
     St.setPointer(V, New);
     auto *Load = dyn_cast<LoadInst>(V);
