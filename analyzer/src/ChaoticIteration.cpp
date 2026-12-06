@@ -28,6 +28,15 @@ static State join(const State& A, const State& B) {
   for (auto& E : B.Pointers)
     R.setPointer(E.first, PointsTo::join(R.getPointer(E.first), E.second));
   R.Escaped.insert(B.Escaped.begin(), B.Escaped.end());
+  for (auto It = R.Terminators.begin(); It != R.Terminators.end();) {
+    auto BIt = B.Terminators.find(It->first);
+    if (BIt == B.Terminators.end() || BIt->second != It->second) {
+      It = R.Terminators.erase(It);
+    }
+    else {
+      ++It;
+    }
+  }
   return R;
 }
 

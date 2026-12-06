@@ -1,6 +1,7 @@
 #include "IntervalAnalysis.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/IntrinsicInst.h"
+#include "llvm/IR/Module.h"
 
 #include <cmath>
 
@@ -24,7 +25,13 @@ bool writesMemory(const CallInst* Call) {
     
   Function* Callee = Call->getCalledFunction();
   StringRef Name = Callee ? Callee->getName() : "";
-  return Name != "sqrt" && Name != "sqrtf" && Name != "sqrtl";
+  return Name != "sqrt" && Name != "sqrtf" && Name != "sqrtl" && Name != "strlen" &&
+         Name != "wcslen";
+}
+
+static Bound wcharSize(const Module& M) {
+  auto* Flag = mdconst::extract_or_null<ConstantInt>(M.getModuleFlag("wchar_size"));
+  return Flag ? (Bound)Flag->getZExtValue() : 4;
 }
 
 const Value* absArgument(const Value* V) {
@@ -79,8 +86,11 @@ std::optional<std::pair<double, double>> constFloat(const Value* V) {
     }
   }
     
-  if (auto* Neg = dyn_cast<UnaryOperator>(V) && Neg->getOpcode() == Instruction::FNeg && auto Op = constFloat(Neg->getOperand(0))) {
-     return std::make_pair(-Op->second, -Op->first);
+  if (auto* Neg = dyn_cast<UnaryOperator>(V);
+      Neg && Neg->getOpcode() == Instruction::FNeg) {
+    if (auto Op = constFloat(Neg->getOperand(0))) {
+      return std::make_pair(-Op->second, -Op->first);
+    }
   }
   auto* Call = dyn_cast<CallInst>(V);
   Function* Callee = Call ? Call->getCalledFunction() : nullptr;
@@ -195,10 +205,21 @@ void FunctionAnalyzer::transfer(const Instruction& I, State& St) const {
       St.setPointer(Call, PointsTo::address(Object));
       return;
     }
+    if (auto* Mem = dyn_cast<MemIntrinsic>(Call); Mem && Opt.Pointers) {
+      // writes only the destination; copied pointers escape with the source
+      if (auto* Transfer = dyn_cast<MemTransferInst>(Mem))
+        escapeMemory(evalPointer(Transfer->getSource(), St), St);
+      clobberMemory(evalPointer(Mem->getDest(), St), St);
+      return;
+    }
     auto* Callee = Call->getCalledFunction();
     StringRef Name = Callee ? Callee->getName() : "";
     if (Name == "getchar")
       St.set(&I, Interval::of(-1, 255));
+    else if (Name == "strlen")
+      St.set(&I, stringLength(Call, 1, St));
+    else if (Name == "wcslen")
+      St.set(&I, stringLength(Call, wcharSize(*F.getParent()), St));
     else if (const Value* X = absArgument(Call))
       St.set(&I, absOf(eval(X, St), I.getType()));
     else if (I.getType()->isIntegerTy())

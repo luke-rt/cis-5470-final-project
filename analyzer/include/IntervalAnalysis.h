@@ -86,6 +86,8 @@ struct State {
   //alloca key holds the slots contents not address
   std::map<const Value*, PointsTo> Pointers;
   std::set<const MemoryObject*> Escaped;
+  // byte offset and width of an element known to be 0
+  std::map<const MemoryObject*, std::pair<Bound, Bound>> Terminators;
 
   Interval get(const Value* V) const {
     auto It = Vals.find(V);
@@ -109,7 +111,8 @@ struct State {
   }
   bool operator==(const State& O) const {
     return Reachable == O.Reachable &&
-           (!Reachable || (Vals == O.Vals && Pointers == O.Pointers && Escaped == O.Escaped));
+           (!Reachable || (Vals == O.Vals && Pointers == O.Pointers && Escaped == O.Escaped &&
+                           Terminators == O.Terminators));
   }
   bool operator!=(const State& O) const {
     return !(*this == O);
@@ -162,6 +165,7 @@ class FunctionAnalyzer {
   void storeMemory(const StoreInst* Store, State& St) const;
   void clobberMemory(const PointsTo& P, State& St, bool Escape = false) const;
   void escapeMemory(const PointsTo& P, State& St) const;
+  Interval stringLength(const CallInst* Call, Bound Element, const State& St) const;
   void transfer(const Instruction& I, State& St) const;
   State transferBlock(const BasicBlock& B, State St) const;
 

@@ -252,8 +252,22 @@ void FunctionAnalyzer::storeMemory(const StoreInst* Store, State& St) const {
     clobberMemory(PointsTo::unknown(), St);
     return;
   }
+  const DataLayout& DL = F.getParent()->getDataLayout();
+  Bound Width = (Bound)DL.getTypeStoreSize(V->getType()).getKnownMinSize();
+
   for (auto& E : P.Targets) {
     const MemoryObject* Object = E.first;
+    const Interval& Range = E.second.Range;
+    auto Known = St.Terminators.find(Object);
+    if (Known != St.Terminators.end() &&
+        Range.Lo < Known->second.first + Known->second.second &&
+        Known->second.first < Range.Hi + Width) {
+          St.Terminators.erase(Known);
+        }
+    if (P.Targets.size() == 1 && Range.Lo == Range.Hi && R == Interval::constant(0)) {
+      St.Terminators[Object] = {Range.Lo, Width};
+    }
+      
     const Value* Allocation = Object->Allocation;
     Type* T = Object->slotType();
     bool Exact = E.second.isZero() && T == V->getType();
@@ -285,6 +299,7 @@ void FunctionAnalyzer::clobberMemory(const PointsTo& P, State& St, bool Escape) 
       continue;
     if (Escape)
       St.Escaped.insert(Object);
+    St.Terminators.erase(Object);
     const Value* Allocation = Object->Allocation;
     Type* T = Object->slotType();
     if (T && T->isIntegerTy()) {
@@ -310,6 +325,39 @@ void FunctionAnalyzer::escapeMemory(const PointsTo& P, State& St) const {
       for (auto& E : St.getPointer(Object->Allocation).Targets)
         Work.push_back(E.first);
   }
+}
+
+Interval FunctionAnalyzer::stringLength(
+    const CallInst* Call, Bound Element, const State& St) const {
+  Interval Any = rangeOfType(Call->getType());
+  if (!Opt.Pointers || Call->arg_size() != 1) {
+    return Any;
+  }
+    
+  PointsTo P = evalPointer(Call->getArgOperand(0), St);
+  if (P.Unknown || P.Targets.empty()) {
+    return Any;
+  }
+    
+  Bound Max = 0;
+  for (auto& E : P.Targets) {
+    const MemoryObject* Object = E.first;
+    const Interval& Range = E.second.Range;
+    if (!Object->ByteSize || Range.isBottom() || Range.Lo < 0 ||
+        Range.Hi > *Object->ByteSize - Element) {
+          return Any;
+        }
+
+    Bound Last = *Object->ByteSize - Element;
+    auto T = St.Terminators.find(Object);
+    if (T != St.Terminators.end() && T->second.second == Element && Range.Lo == Range.Hi &&
+        Range.Lo <= T->second.first && (T->second.first - Range.Lo) % Element == 0) {
+          Last = T->second.first;
+        }
+      
+    Max = std::max(Max, (Last - Range.Lo) / Element);
+  }
+  return Interval::meet(Interval::of(0, Max), Any);
 }
 
 }

@@ -8,24 +8,24 @@ Failed compilations/analyses are counted separately and excluded from accuracy m
 
 | config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| full | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 7.7 |
-| full | 121 | OOB | 26 | 0 | 12 | 4 | 1 | 9 | 0.75 | 0.92 | 8.44 |
-| full | 122 | OOB | 28 | 0 | 13 | 4 | 1 | 10 | 0.76 | 0.93 | 14.39 |
-| no-refine | 190 | INT_OVERFLOW | 70 | 0 | 35 | 35 | 0 | 0 | 0.5 | 1.0 | 7.74 |
-| no-refine | 121 | OOB | 26 | 0 | 13 | 13 | 0 | 0 | 0.5 | 1.0 | 8.9 |
-| no-refine | 122 | OOB | 28 | 0 | 14 | 14 | 0 | 0 | 0.5 | 1.0 | 15.68 |
-| no-pointers | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 6.05 |
-| no-pointers | 121 | OOB | 26 | 0 | 8 | 4 | 5 | 9 | 0.67 | 0.62 | 6.89 |
-| no-pointers | 122 | OOB | 28 | 0 | 4 | 4 | 10 | 10 | 0.5 | 0.29 | 6.35 |
-| no-const-heap | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 8.19 |
-| no-const-heap | 121 | OOB | 26 | 0 | 12 | 4 | 1 | 9 | 0.75 | 0.92 | 8.33 |
-| no-const-heap | 122 | OOB | 28 | 0 | 4 | 4 | 10 | 10 | 0.5 | 0.29 | 10.01 |
-| no-narrow | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 8.23 |
-| no-narrow | 121 | OOB | 26 | 0 | 12 | 4 | 1 | 9 | 0.75 | 0.92 | 6.69 |
-| no-narrow | 122 | OOB | 28 | 0 | 13 | 4 | 1 | 10 | 0.76 | 0.93 | 10.5 |
-| no-subobject | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 9.41 |
-| no-subobject | 121 | OOB | 26 | 0 | 12 | 4 | 1 | 9 | 0.75 | 0.92 | 10.23 |
-| no-subobject | 122 | OOB | 28 | 0 | 13 | 4 | 1 | 10 | 0.76 | 0.93 | 13.08 |
+| full | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 6.73 |
+| full | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 7.81 |
+| full | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 12.02 |
+| no-refine | 190 | INT_OVERFLOW | 70 | 0 | 35 | 35 | 0 | 0 | 0.5 | 1.0 | 6.86 |
+| no-refine | 121 | OOB | 26 | 0 | 13 | 13 | 0 | 0 | 0.5 | 1.0 | 8.82 |
+| no-refine | 122 | OOB | 28 | 0 | 14 | 14 | 0 | 0 | 0.5 | 1.0 | 15.95 |
+| no-pointers | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 5.43 |
+| no-pointers | 121 | OOB | 26 | 0 | 8 | 4 | 5 | 9 | 0.67 | 0.62 | 3.79 |
+| no-pointers | 122 | OOB | 28 | 0 | 4 | 4 | 10 | 10 | 0.5 | 0.29 | 5.32 |
+| no-const-heap | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 6.52 |
+| no-const-heap | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 7.16 |
+| no-const-heap | 122 | OOB | 28 | 0 | 2 | 2 | 12 | 12 | 0.5 | 0.14 | 8.9 |
+| no-narrow | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 6.48 |
+| no-narrow | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 5.63 |
+| no-narrow | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 8.83 |
+| no-subobject | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 6.75 |
+| no-subobject | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 7.11 |
+| no-subobject | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 12.17 |
 
 Excluded source files (selection is independent of analyzer output):
 
@@ -38,13 +38,5 @@ Excluded source files (selection is independent of analyzer output):
 The detailed selection, source hashes, and manifest hash are in `results/raw/juliet/selection.json`.
 
 Current mismatches and failures (full):
-- false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_declare_loop_01.c::good` (expected no target warning)
-- false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_declare_loop_01.c::good` (expected no target warning)
 - missed OOB: `CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_struct_declare_loop_01.c::bad` (manifest lines [45])
-- false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_loop_01.c::good` (expected no target warning)
-- false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_wchar_t_declare_loop_01.c::good` (expected no target warning)
-- false positive OOB: `CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_char_loop_01.c::good` (expected no target warning)
-- false positive OOB: `CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_wchar_t_loop_01.c::good` (expected no target warning)
 - missed OOB: `CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_struct_loop_01.c::bad` (manifest lines [44])
-- false positive OOB: `CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_loop_01.c::good` (expected no target warning)
-- false positive OOB: `CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_wchar_t_loop_01.c::good` (expected no target warning)
