@@ -6,4 +6,5 @@ CONFIGS = {
     "no-const-heap": "interval<stats;no-const-heap>",
     "no-narrow": "interval<stats;no-narrow>",
     "no-subobject": "interval<stats;no-subobject>",
+    "no-interproc": "interval<stats;no-interproc>",
 }

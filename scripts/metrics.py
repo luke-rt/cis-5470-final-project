@@ -56,7 +56,7 @@ def report_local():
 
     OUT_MD.write_text("\n".join(lines))
     with OUT_CSV.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     print("\n".join(lines))

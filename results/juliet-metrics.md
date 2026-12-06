@@ -8,24 +8,27 @@ Failed compilations/analyses are counted separately and excluded from accuracy m
 
 | config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| full | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 7.75 |
-| full | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 7.73 |
-| full | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 12.61 |
-| no-refine | 190 | INT_OVERFLOW | 70 | 0 | 35 | 35 | 0 | 0 | 0.5 | 1.0 | 7.9 |
-| no-refine | 121 | OOB | 26 | 0 | 13 | 13 | 0 | 0 | 0.5 | 1.0 | 9.2 |
-| no-refine | 122 | OOB | 28 | 0 | 14 | 14 | 0 | 0 | 0.5 | 1.0 | 16.2 |
-| no-pointers | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 6.54 |
-| no-pointers | 121 | OOB | 26 | 0 | 8 | 4 | 5 | 9 | 0.67 | 0.62 | 4.38 |
-| no-pointers | 122 | OOB | 28 | 0 | 4 | 4 | 10 | 10 | 0.5 | 0.29 | 5.87 |
-| no-const-heap | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 7.99 |
-| no-const-heap | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 7.75 |
-| no-const-heap | 122 | OOB | 28 | 0 | 2 | 2 | 12 | 12 | 0.5 | 0.14 | 9.58 |
-| no-narrow | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 7.32 |
-| no-narrow | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 6.06 |
-| no-narrow | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 9.09 |
-| no-subobject | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 7.01 |
-| no-subobject | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 8.22 |
-| no-subobject | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 12.89 |
+| full | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 3.83 |
+| full | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 5.61 |
+| full | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 10.13 |
+| no-refine | 190 | INT_OVERFLOW | 70 | 0 | 35 | 35 | 0 | 0 | 0.5 | 1.0 | 3.48 |
+| no-refine | 121 | OOB | 26 | 0 | 13 | 13 | 0 | 0 | 0.5 | 1.0 | 6.9 |
+| no-refine | 122 | OOB | 28 | 0 | 14 | 14 | 0 | 0 | 0.5 | 1.0 | 13.43 |
+| no-pointers | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 2.9 |
+| no-pointers | 121 | OOB | 26 | 0 | 8 | 4 | 5 | 9 | 0.67 | 0.62 | 2.81 |
+| no-pointers | 122 | OOB | 28 | 0 | 4 | 4 | 10 | 10 | 0.5 | 0.29 | 4.15 |
+| no-const-heap | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 3.7 |
+| no-const-heap | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 5.69 |
+| no-const-heap | 122 | OOB | 28 | 0 | 2 | 2 | 12 | 12 | 0.5 | 0.14 | 7.28 |
+| no-narrow | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 4.09 |
+| no-narrow | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 5.94 |
+| no-narrow | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 8.09 |
+| no-subobject | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 3.92 |
+| no-subobject | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 5.75 |
+| no-subobject | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 10.29 |
+| no-interproc | 190 | INT_OVERFLOW | 70 | 0 | 35 | 0 | 0 | 35 | 1.0 | 1.0 | 2.54 |
+| no-interproc | 121 | OOB | 26 | 0 | 12 | 0 | 1 | 13 | 1.0 | 0.92 | 3.34 |
+| no-interproc | 122 | OOB | 28 | 0 | 13 | 0 | 1 | 14 | 1.0 | 0.93 | 5.58 |
 
 Excluded source files (selection is independent of analyzer output):
 
