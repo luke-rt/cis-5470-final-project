@@ -18,6 +18,7 @@ link_directories(${LLVM_LIBRARY_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
 add_llvm_library(IntervalPass MODULE
   src/Interval.cpp
   src/MemoryObjects.cpp
+  src/Interprocedural.cpp
   src/Transfer.cpp
   src/Pointers.cpp
   src/Refine.cpp

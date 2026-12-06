@@ -203,6 +203,8 @@ void FunctionAnalyzer::transfer(const Instruction &I, State &St) const {
       clobberMemory(evalPointer(Mem->getDest(), St), St);
       return;
     }
+    if (Opt.Interprocedural && transferCall(Call, St))
+      return;
     auto *Callee = Call->getCalledFunction();
     StringRef Name = Callee ? Callee->getName() : "";
     if (Name == "getchar")

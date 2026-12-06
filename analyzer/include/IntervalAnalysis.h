@@ -6,7 +6,9 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Operator.h"
 
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,10 +24,12 @@ struct Options {
   bool ConstHeap = true;
   bool Narrow = true;
   bool Subobject = true;
+  bool Interprocedural = true;
   bool Dump = false;
   bool Stats = false;
   unsigned WidenDelay = 2;
   unsigned NarrowRounds = 8;
+  unsigned MaxCallDepth = 8;
 };
 
 struct MemoryObject {
@@ -110,6 +114,7 @@ class FunctionAnalyzer {
 public:
   FunctionAnalyzer(Function &F, const Options &Opt) : F(F), Opt(Opt) {}
   void run();
+  void dump() const;
 
   const std::map<const BasicBlock *, State> &in() const { return In; }
   const std::map<const BasicBlock *, State> &out() const { return Out; }
@@ -117,16 +122,25 @@ public:
 
   const Function &function() const { return F; }
   const Options &options() const { return Opt; }
+  const std::map<const CallInst *, std::unique_ptr<FunctionAnalyzer>> &callees() const { return Callees; }
+  const std::map<const CallInst *, Function *> &fallbackCallees() const { return FallbackCallees; }
   Interval eval(const Value *V, const State &St) const;
   PointsTo evalPointer(const Value *V, const State &St) const;
   PointsTo evalGEP(const GEPOperator *GEP, const State &St) const;
   Interval evalBinary(const BinaryOperator *BO, const State &St, Interval *Exact) const;
 
   unsigned BlockVisits = 0;
+  uint64_t AnalysisMicros = 0;
 
 private:
   Function &F;
   Options Opt;
+  const FunctionAnalyzer *Caller = nullptr;
+  bool Conservative = false;
+  std::optional<State> Entry;
+  mutable std::map<const CallInst *, std::unique_ptr<FunctionAnalyzer>> Callees;
+  mutable std::map<const CallInst *, Function *> FallbackCallees;
+  mutable uint64_t CalleeMicros = 0;
   std::map<const Value *, MemoryObject> Objects;
   std::map<const BasicBlock *, State> In, Out;
   std::set<const BasicBlock *> Headers;
@@ -134,7 +148,6 @@ private:
 
   State computeIn(const BasicBlock *B) const;
   State initialState() const;
-  void dump() const;
   void narrow(const std::vector<const BasicBlock *> &Order);
 
   void initializeMemoryObjects();
@@ -145,6 +158,7 @@ private:
   void escapeMemory(const PointsTo &P, State &St) const;
   Interval stringLength(const CallInst *Call, Bound Element, const State &St) const;
   void transfer(const Instruction &I, State &St) const;
+  bool transferCall(const CallInst *Call, State &St) const;
   State transferBlock(const BasicBlock &B, State St) const;
 
   void refineEdge(State &St, const BasicBlock *Pred, const BasicBlock *Succ) const;
@@ -154,6 +168,8 @@ private:
 };
 
 Interval rangeOfType(const Type *T);
+State joinStates(const State &A, const State &B);
+Function *directCallee(const CallInst *Call);
 bool isScalarSlot(const Value *V);
 const Value *absArgument(const Value *V);
 bool writesMemory(const CallInst *Call);

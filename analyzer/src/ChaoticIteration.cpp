@@ -4,9 +4,13 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Dominators.h"
 
+#include <chrono>
+
 namespace interval {
 
 State FunctionAnalyzer::initialState() const {
+  if (Entry)
+    return *Entry;
   State St;
   St.Reachable = true;
   for (auto &A : F.args())
@@ -17,7 +21,7 @@ State FunctionAnalyzer::initialState() const {
   return St;
 }
 
-static State join(const State &A, const State &B) {
+State joinStates(const State &A, const State &B) {
   if (!A.Reachable)
     return B;
   if (!B.Reachable)
@@ -59,12 +63,18 @@ State FunctionAnalyzer::computeIn(const BasicBlock *B) const {
         if (Phi->getType()->isPointerTy())
           WithPhis.setPointer(Phi, evalPointer(Phi->getIncomingValueForBlock(P), E));
       }
-    Acc = join(Acc, WithPhis);
+    Acc = joinStates(Acc, WithPhis);
   }
   return Acc;
 }
 
 void FunctionAnalyzer::run() {
+  auto Start = std::chrono::steady_clock::now();
+  uint64_t NestedBefore = CalleeMicros;
+  In.clear();
+  Out.clear();
+  Headers.clear();
+  Order.clear();
   initializeMemoryObjects();
   for (const BasicBlock *B : ReversePostOrderTraversal<Function *>(&F))
     Order.push_back(B);
@@ -89,7 +99,7 @@ void FunctionAnalyzer::run() {
     State NewIn = computeIn(B);
     if (Headers.count(B) && V > 1) {
       State Old = In[B];
-      NewIn = join(Old, NewIn);
+      NewIn = joinStates(Old, NewIn);
       if (V > Opt.WidenDelay) {
         for (auto &E : NewIn.Vals) {
           Interval W = Interval::widen(Old.get(E.first), E.second);
@@ -115,8 +125,8 @@ void FunctionAnalyzer::run() {
   if (Opt.Narrow && !Headers.empty())
     narrow(Order);
 
-  if (Opt.Dump)
-    dump();
+  auto Micros = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - Start).count();
+  AnalysisMicros += Micros - (CalleeMicros - NestedBefore);
 }
 
 static void printVars(const char *Label, const State &St) {
