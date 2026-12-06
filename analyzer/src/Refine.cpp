@@ -1,12 +1,20 @@
 #include "IntervalAnalysis.h"
 
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
 namespace interval {
+
+// any int < 2^53 converts to double exactly
+static constexpr double ExactDoubleLimit =
+    (double)(UINT64_C(1) << std::numeric_limits<double>::digits);
 
 static bool stillCurrent(const LoadInst* Load, const BranchInst* Br) {
   if (Load->getParent() != Br->getParent())
     return false;
   for (auto It = std::next(Load->getIterator()); &*It != Br; ++It)
-    if (isa<StoreInst>(&*It) || isa<CallInst>(&*It))
+    if (isa<StoreInst>(&*It) || (isa<CallInst>(&*It) && writesMemory(cast<CallInst>(&*It))))
       return false;
   return true;
 }
@@ -16,11 +24,15 @@ void FunctionAnalyzer::refineEdge(
   auto* Br = dyn_cast<BranchInst>(Pred->getTerminator());
   if (!Br || !Br->isConditional() || Br->getSuccessor(0) == Br->getSuccessor(1))
     return;
+  bool TrueEdge = Br->getSuccessor(0) == Succ;
+  if (auto* FCmp = dyn_cast<FCmpInst>(Br->getCondition())) {
+    refineFloatEdge(St, FCmp, TrueEdge, Br);
+    return;
+  }
   auto* Cmp = dyn_cast<ICmpInst>(Br->getCondition());
   if (!Cmp)
     return;
 
-  bool TrueEdge = Br->getSuccessor(0) == Succ;
   CmpInst::Predicate P = TrueEdge ? Cmp->getPredicate() : Cmp->getInversePredicate();
   if (Cmp->getOperand(0)->getType()->isPointerTy()) {
     if (Opt.Pointers)
@@ -83,28 +95,91 @@ void FunctionAnalyzer::refineEdge(
     St.Reachable = false;
     return;
   }
-  for (auto [V, I] : {std::pair<const Value*, Interval>{Cmp->getOperand(0), NA},
-           {Cmp->getOperand(1), NB}}) {
-    if (auto* SExt = dyn_cast<SExtInst>(V)) {
-      St.set(SExt, I);
-      V = SExt->getOperand(0);
-    }
-    if (!isa<Instruction>(V))
-      continue;
-    St.set(V, I);
-    if (auto* Load = dyn_cast<LoadInst>(V)) {
-      const Value* Slot = Load->getPointerOperand();
-      if (Opt.Pointers) {
-        PointsTo P = evalPointer(Slot, St);
-        if (!P.isSingleton())
-          continue;
-        Slot = P.Targets.begin()->first->Allocation;
-      }
-      if (isScalarSlot(Slot) && cast<AllocaInst>(Slot)->getAllocatedType() == Load->getType() &&
-          stillCurrent(Load, Br))
-        St.set(Slot, I);
-    }
+  refineValue(St, Cmp->getOperand(0), NA, Br);
+  refineValue(St, Cmp->getOperand(1), NB, Br);
+}
+
+void FunctionAnalyzer::refineValue(
+    State& St, const Value* V, Interval I, const BranchInst* Br) const {
+  if (auto* SExt = dyn_cast<SExtInst>(V)) {
+    St.set(SExt, I);
+    V = SExt->getOperand(0);
   }
+  if (!isa<Instruction>(V)) {
+    return;
+  }
+
+  St.set(V, I);
+  if (const Value* X = absArgument(V)) {
+    Interval NX = Interval::meet(eval(X, St), Interval::of(-I.Hi, I.Hi));
+    if (NX.isBottom()) {
+      St.Reachable = false;
+      return;
+    }
+    refineValue(St, X, NX, Br);
+    return;
+  }
+  auto* Load = dyn_cast<LoadInst>(V);
+  if (!Load) {
+    return;
+  }
+  const Value* Slot = Load->getPointerOperand();
+  if (Opt.Pointers) {
+    PointsTo P = evalPointer(Slot, St);
+    if (!P.isSingleton()) {
+      return;
+    }
+    Slot = P.Targets.begin()->first->Allocation;
+  }
+  if (isScalarSlot(Slot) && cast<AllocaInst>(Slot)->getAllocatedType() == Load->getType() &&
+      stillCurrent(Load, Br))
+    St.set(Slot, I);
+}
+
+void FunctionAnalyzer::refineFloatEdge(
+    State& St, const FCmpInst* Cmp, bool TrueEdge, const BranchInst* Br) const {
+  CmpInst::Predicate P = TrueEdge ? Cmp->getPredicate() : Cmp->getInversePredicate();
+  const Value* L = Cmp->getOperand(0);
+  auto C = constFloat(Cmp->getOperand(1));
+  if (!isa<SIToFPInst>(L) || !C) {
+    L = Cmp->getOperand(1);
+    C = constFloat(Cmp->getOperand(0));
+    P = CmpInst::getSwappedPredicate(P);
+  }
+  if (!isa<SIToFPInst>(L) || !C) {
+    return;
+  }
+
+  if (C->first <= -ExactDoubleLimit || C->second >= ExactDoubleLimit)
+    return;
+  const Value* X = cast<SIToFPInst>(L)->getOperand(0);
+  Interval Limit;
+  switch (P) {
+    case CmpInst::FCMP_OLT:
+    case CmpInst::FCMP_ULT:
+      Limit = Interval::of(-INF, (Bound)std::ceil(C->second) - 1);
+      break;
+    case CmpInst::FCMP_OLE:
+    case CmpInst::FCMP_ULE:
+      Limit = Interval::of(-INF, (Bound)std::floor(C->second));
+      break;
+    case CmpInst::FCMP_OGT:
+    case CmpInst::FCMP_UGT:
+      Limit = Interval::of((Bound)std::floor(C->first) + 1, INF);
+      break;
+    case CmpInst::FCMP_OGE:
+    case CmpInst::FCMP_UGE:
+      Limit = Interval::of((Bound)std::ceil(C->first), INF);
+      break;
+    default:
+      return;
+  }
+  Interval NX = Interval::meet(eval(X, St), Limit);
+  if (NX.isBottom()) {
+    St.Reachable = false;
+    return;
+  }
+  refineValue(St, X, NX, Br);
 }
 
 void FunctionAnalyzer::refinePointerEdge(

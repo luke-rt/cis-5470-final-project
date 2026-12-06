@@ -2,6 +2,8 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/IntrinsicInst.h"
 
+#include <cmath>
+
 namespace interval {
 
 Interval rangeOfType(const Type* T) {
@@ -13,6 +15,90 @@ Interval rangeOfType(const Type* T) {
 bool isScalarSlot(const Value* V) {
   auto* A = dyn_cast<AllocaInst>(V);
   return A && !A->isArrayAllocation() && A->getAllocatedType()->isIntegerTy();
+}
+
+bool writesMemory(const CallInst* Call) {
+  if (Call->onlyReadsMemory()) {
+    return false;
+  }
+    
+  Function* Callee = Call->getCalledFunction();
+  StringRef Name = Callee ? Callee->getName() : "";
+  return Name != "sqrt" && Name != "sqrtf" && Name != "sqrtl";
+}
+
+const Value* absArgument(const Value* V) {
+  auto* Call = dyn_cast<CallInst>(V);
+  Function* Callee = Call ? Call->getCalledFunction() : nullptr;
+  if (!Callee || Call->arg_size() != 1 || !Call->getType()->isIntegerTy() ||
+      Call->getArgOperand(0)->getType() != Call->getType()) {
+        return nullptr;
+      }
+  StringRef Name = Callee->getName();
+  if (Name == "abs" || Name == "imaxabs" || Name == "labs" || Name == "llabs")
+    return Call->getArgOperand(0);
+  return nullptr;
+}
+
+Interval absOf(const Interval& X, const Type* T) {
+  if (X.isBottom()) {
+    return X;
+  }
+  Interval R;
+  if (X.Lo >= 0) {
+    R = X;
+  }
+  else if (X.Hi <= 0) {
+    R = Interval::of(-X.Hi, -X.Lo);
+  }
+  else {
+    R = Interval::of(0, std::max(-X.Lo, X.Hi));
+  }
+  return Interval::meet(R, Interval::of(0, rangeOfType(T).Hi));
+}
+
+std::optional<std::pair<double, double>> constFloat(const Value* V) {
+  auto Widen = [](double Lo, double Hi) -> std::optional<std::pair<double, double>> {
+    if (!std::isfinite(Lo) || !std::isfinite(Hi)) {
+      return std::nullopt;
+    }
+      
+    return std::make_pair(Lo - std::fabs(Lo) * 1e-14 - 1e-300, Hi + std::fabs(Hi) * 1e-14 + 1e-300);
+  };
+
+  if (auto* CF = dyn_cast<ConstantFP>(V)) {
+    APFloat F = CF->getValueAPF();
+    bool Lost;
+    F.convert(APFloat::IEEEdouble(), APFloat::rmNearestTiesToEven, &Lost);
+    double D = F.convertToDouble();
+    return Widen(D, D);
+  }
+  if (auto* Cast = dyn_cast<CastInst>(V)) {
+    if (Cast->getOpcode() == Instruction::FPExt || Cast->getOpcode() == Instruction::FPTrunc) {
+      return constFloat(Cast->getOperand(0));
+    }
+  }
+    
+  if (auto* Neg = dyn_cast<UnaryOperator>(V) && Neg->getOpcode() == Instruction::FNeg && auto Op = constFloat(Neg->getOperand(0))) {
+     return std::make_pair(-Op->second, -Op->first);
+  }
+  auto* Call = dyn_cast<CallInst>(V);
+  Function* Callee = Call ? Call->getCalledFunction() : nullptr;
+  if (!Callee || Call->arg_size() != 1) {
+     return std::nullopt;
+  }
+  
+  StringRef Name = Callee->getName();
+  if (Name != "sqrt" && Name != "sqrtf" && Name != "sqrtl" && !Name.startswith("llvm.sqrt.")) {
+    return std::nullopt;
+  }
+
+  auto Arg = constFloat(Call->getArgOperand(0));
+  if (!Arg || Arg->first < 0) {
+    return std::nullopt;
+  }
+
+  return Widen(std::sqrt(Arg->first), std::sqrt(Arg->second));
 }
 
 Interval FunctionAnalyzer::eval(const Value* V, const State& St) const {
@@ -88,7 +174,14 @@ void FunctionAnalyzer::transfer(const Instruction& I, State& St) const {
     } else if (I.getType()->isIntegerTy()) {
       if (Opt.Pointers && Cast->getOperand(0)->getType()->isPointerTy())
         escapeMemory(evalPointer(Cast->getOperand(0), St), St);
-      St.set(&I, Keeps ? Op : R);
+      auto F = Cast->getOpcode() == Instruction::FPToSI ? constFloat(Cast->getOperand(0))
+                                                        : std::nullopt;
+      if (F && F->first > -9e18 && F->second < 9e18) {
+        Interval C = Interval::of((Bound)std::trunc(F->first), (Bound)std::trunc(F->second));
+        St.set(&I, C.subsetOf(R) ? C : R);
+      } else {
+        St.set(&I, Keeps ? Op : R);
+      }
     }
   } else if (auto* Load = dyn_cast<LoadInst>(&I)) {
     loadMemory(Load, St);
@@ -106,6 +199,8 @@ void FunctionAnalyzer::transfer(const Instruction& I, State& St) const {
     StringRef Name = Callee ? Callee->getName() : "";
     if (Name == "getchar")
       St.set(&I, Interval::of(-1, 255));
+    else if (const Value* X = absArgument(Call))
+      St.set(&I, absOf(eval(X, St), I.getType()));
     else if (I.getType()->isIntegerTy())
       St.set(&I, rangeOfType(I.getType()));
     else if (Opt.Pointers && I.getType()->isPointerTy())
@@ -119,7 +214,7 @@ void FunctionAnalyzer::transfer(const Instruction& I, State& St) const {
       for (auto& Arg : Call->args())
         if (Arg->getType()->isPointerTy())
           Passed = PointsTo::join(Passed, evalPointer(Arg, St));
-      if (Call->onlyReadsMemory()) {
+      if (!writesMemory(Call)) {
         escapeMemory(Passed, St);
         return;
       }

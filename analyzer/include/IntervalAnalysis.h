@@ -166,12 +166,18 @@ class FunctionAnalyzer {
   State transferBlock(const BasicBlock& B, State St) const;
 
   void refineEdge(State& St, const BasicBlock* Pred, const BasicBlock* Succ) const;
+  void refineFloatEdge(State& St, const FCmpInst* Cmp, bool TrueEdge, const BranchInst* Br) const;
+  void refineValue(State& St, const Value* V, Interval I, const BranchInst* Br) const;
   void refinePointerEdge(State& St, const ICmpInst* Cmp, CmpInst::Predicate P,
                          const BranchInst* Br) const;
 };
 
 Interval rangeOfType(const Type* T);
 bool isScalarSlot(const Value* V);
+const Value* absArgument(const Value* V);
+bool writesMemory(const CallInst* Call);
+Interval absOf(const Interval& X, const Type* T);
+std::optional<std::pair<double, double>> constFloat(const Value* V);
 
 }
 
