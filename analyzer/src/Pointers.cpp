@@ -268,26 +268,16 @@ void FunctionAnalyzer::storeMemory(const StoreInst* Store, State& St) const {
 }
 
 void FunctionAnalyzer::clobberMemory(const PointsTo& P, State& St, bool Escape) const {
-  if (P.Unknown) {
-    if (Escape)
-      for (auto& E : Objects)
-        St.Escaped.insert(&E.second);
-    for (auto& E : St.Vals) {
-      const MemoryObject* Object = getMemoryObject(E.first);
-      Type* T = Object ? Object->slotType() : nullptr;
-      if (T && T->isIntegerTy())
-        E.second = rangeOfType(T);
-    }
-    for (auto& E : St.Pointers)
-      if (getMemoryObject(E.first))
-        E.second = PointsTo::unknown();
-    return;
-  }
-  // callee receiving a pointer-to-pointer can modify its pointees
+  // an unknown pointer can only reach objects whose address has escaped
   std::vector<const MemoryObject*> Work;
   std::set<const MemoryObject*> Seen;
-  for (auto& E : P.Targets)
-    Work.push_back(E.first);
+  auto Push = [&](const PointsTo& Q) {
+    for (auto& E : Q.Targets)
+      Work.push_back(E.first);
+    if (Q.Unknown)
+      Work.insert(Work.end(), St.Escaped.begin(), St.Escaped.end());
+  };
+  Push(P);
   while (!Work.empty()) {
     const MemoryObject* Object = Work.back();
     Work.pop_back();
@@ -300,15 +290,25 @@ void FunctionAnalyzer::clobberMemory(const PointsTo& P, State& St, bool Escape) 
     if (T && T->isIntegerTy()) {
       St.set(Allocation, rangeOfType(T));
     } else if (T && T->isPointerTy()) {
-      PointsTo Contents = St.getPointer(Allocation);
-      if (Contents.Unknown) {
-        clobberMemory(Contents, St, Escape);
-        return;
-      }
-      for (auto& E : Contents.Targets)
-        Work.push_back(E.first);
+      Push(St.getPointer(Allocation));
       St.setPointer(Allocation, PointsTo::unknown());
     }
+  }
+}
+
+void FunctionAnalyzer::escapeMemory(const PointsTo& P, State& St) const {
+  std::vector<const MemoryObject*> Work;
+  for (auto& E : P.Targets)
+    Work.push_back(E.first);
+  while (!Work.empty()) {
+    const MemoryObject* Object = Work.back();
+    Work.pop_back();
+    if (!St.Escaped.insert(Object).second)
+      continue;
+    Type* T = Object->slotType();
+    if (T && T->isPointerTy())
+      for (auto& E : St.getPointer(Object->Allocation).Targets)
+        Work.push_back(E.first);
   }
 }
 

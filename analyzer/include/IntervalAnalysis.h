@@ -161,6 +161,7 @@ class FunctionAnalyzer {
   void loadMemory(const LoadInst* Load, State& St) const;
   void storeMemory(const StoreInst* Store, State& St) const;
   void clobberMemory(const PointsTo& P, State& St, bool Escape = false) const;
+  void escapeMemory(const PointsTo& P, State& St) const;
   void transfer(const Instruction& I, State& St) const;
   State transferBlock(const BasicBlock& B, State St) const;
 

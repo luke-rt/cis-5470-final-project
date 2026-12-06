@@ -85,8 +85,11 @@ void FunctionAnalyzer::transfer(const Instruction& I, State& St) const {
                            Cast->getOpcode() == Instruction::AddrSpaceCast;
         St.setPointer(&I, PointerCast ? evalPointer(Cast->getOperand(0), St) : PointsTo::unknown());
       }
-    } else if (I.getType()->isIntegerTy())
+    } else if (I.getType()->isIntegerTy()) {
+      if (Opt.Pointers && Cast->getOperand(0)->getType()->isPointerTy())
+        escapeMemory(evalPointer(Cast->getOperand(0), St), St);
       St.set(&I, Keeps ? Op : R);
+    }
   } else if (auto* Load = dyn_cast<LoadInst>(&I)) {
     loadMemory(Load, St);
   } else if (auto* Store = dyn_cast<StoreInst>(&I)) {
@@ -111,11 +114,15 @@ void FunctionAnalyzer::transfer(const Instruction& I, State& St) const {
       for (auto& Arg : Call->args())
         if (isScalarSlot(Arg))
           St.set(Arg, rangeOfType(cast<AllocaInst>(Arg)->getAllocatedType()));
-    } else if (!Call->onlyReadsMemory()) {
+    } else {
       PointsTo Passed;
       for (auto& Arg : Call->args())
         if (Arg->getType()->isPointerTy())
           Passed = PointsTo::join(Passed, evalPointer(Arg, St));
+      if (Call->onlyReadsMemory()) {
+        escapeMemory(Passed, St);
+        return;
+      }
       for (auto* Object : St.Escaped)
         Passed = PointsTo::join(Passed, PointsTo::address(Object));
       clobberMemory(Passed, St, true);
