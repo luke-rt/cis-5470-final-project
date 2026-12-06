@@ -1,0 +1,17 @@
+{
+  "name": "cis547vm",
+  "image": "ghcr.io/cis547/cis547vm:release",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/project,type=bind",
+  "workspaceFolder": "/project",
+  "postCreateCommand": "apt-get update && apt-get install -y clangd-14 && make build",
+  "customizations": {
+    "vscode": {
+      "extensions": ["llvm-vs-code-extensions.vscode-clangd"],
+      "settings": {
+        "clangd.path": "/usr/bin/clangd-14",
+        "clangd.arguments": ["--compile-commands-dir=analyzer/build"],
+        "C_Cpp.intelliSenseEngine": "disabled"
+      }
+    }
+  }
+}

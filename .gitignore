@@ -1,0 +1,17 @@
+analyzer/build/
+build/
+*.ll
+*.so
+
+results/raw/
+
+# Local copy of the upstream Juliet suite; recreate with scripts/setup_juliet.py.
+/external/juliet/
+
+__pycache__/
+*.pyc
+
+.vscode/
+.idea/
+*.swp
+.DS_Store
