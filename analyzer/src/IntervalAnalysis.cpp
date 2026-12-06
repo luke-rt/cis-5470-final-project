@@ -12,7 +12,7 @@ namespace interval {
 
 namespace {
 
-std::string jsonEscape(const std::string& In) {
+std::string jsonEscape(const std::string &In) {
   std::string Out;
   for (char C : In) {
     if (C == '"' || C == '\\')
@@ -27,8 +27,8 @@ struct IntervalPass : PassInfoMixin<IntervalPass> {
   Options Opt;
   explicit IntervalPass(Options O) : Opt(O) {}
 
-  PreservedAnalyses run(Module& M, ModuleAnalysisManager&) {
-    for (auto& F : M) {
+  PreservedAnalyses run(Module &M, ModuleAnalysisManager &) {
+    for (auto &F : M) {
       if (F.isDeclaration())
         continue;
       auto Start = std::chrono::steady_clock::now();
@@ -36,19 +36,18 @@ struct IntervalPass : PassInfoMixin<IntervalPass> {
       A.run();
       OverflowDetector Overflow(A);
       OOBDetector OOB(A);
-      A.forEachInstruction([&](const Instruction& I, const State& St) {
+      A.forEachInstruction([&](const Instruction &I, const State &St) {
         Overflow.visit(I, St);
         OOB.visit(I, St);
       });
-      auto Micros = std::chrono::duration_cast<std::chrono::microseconds>(
-          std::chrono::steady_clock::now() - Start)
-                        .count();
+      auto Micros =
+          std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - Start).count();
 
       std::vector<Finding> Findings = Overflow.Findings;
       Findings.insert(Findings.end(), OOB.Findings.begin(), OOB.Findings.end());
       std::set<std::pair<std::string, unsigned>> Seen;
-      for (auto& Fd : Findings) {
-        auto& Loc = Fd.Inst->getDebugLoc();
+      for (auto &Fd : Findings) {
+        auto &Loc = Fd.Inst->getDebugLoc();
         unsigned Line = Loc ? Loc.getLine() : 0;
         if (!Seen.insert({Fd.Kind, Line}).second)
           continue;
@@ -56,23 +55,21 @@ struct IntervalPass : PassInfoMixin<IntervalPass> {
           errs() << "  >> " << Fd.Kind << " at line " << Line << ": " << Fd.Detail << "\n";
           continue;
         }
-        outs() << "{\"kind\":\"" << Fd.Kind << "\",\"file\":\""
-               << jsonEscape(Loc ? Loc->getFilename().str() : "") << "\",\"func\":\""
-               << F.getName() << "\",\"line\":" << Line << ",\"detail\":\""
-               << jsonEscape(Fd.Detail) << "\"}\n";
+        outs() << "{\"kind\":\"" << Fd.Kind << "\",\"file\":\"" << jsonEscape(Loc ? Loc->getFilename().str() : "")
+               << "\",\"func\":\"" << F.getName() << "\",\"line\":" << Line << ",\"detail\":\"" << jsonEscape(Fd.Detail)
+               << "\"}\n";
       }
       if (Opt.Dump && Findings.empty())
         errs() << "  >> no bugs found\n";
       if (Opt.Stats)
-        outs() << "{\"kind\":\"STATS\",\"func\":\"" << F.getName()
-               << "\",\"block_visits\":" << A.BlockVisits << ",\"time_us\":" << Micros
-               << "}\n";
+        outs() << "{\"kind\":\"STATS\",\"func\":\"" << F.getName() << "\",\"block_visits\":" << A.BlockVisits
+               << ",\"time_us\":" << Micros << "}\n";
     }
     return PreservedAnalyses::all();
   }
 };
 
-bool parseOptions(StringRef Name, Options& Opt) {
+bool parseOptions(StringRef Name, Options &Opt) {
   if (Name == "interval")
     return true;
   if (!Name.consume_front("interval<") || !Name.consume_back(">"))
@@ -100,15 +97,13 @@ bool parseOptions(StringRef Name, Options& Opt) {
   return true;
 }
 
-}
-}
+} // namespace
+} // namespace interval
 
 extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
-  return {LLVM_PLUGIN_API_VERSION, "Interval", "0.1", [](PassBuilder& PB) {
+  return {LLVM_PLUGIN_API_VERSION, "Interval", "0.1", [](PassBuilder &PB) {
             PB.registerPipelineParsingCallback(
-                [](StringRef Name,
-                    ModulePassManager& MPM,
-                    ArrayRef<PassBuilder::PipelineElement>) {
+                [](StringRef Name, ModulePassManager &MPM, ArrayRef<PassBuilder::PipelineElement>) {
                   interval::Options Opt;
                   if (!interval::parseOptions(Name, Opt))
                     return false;

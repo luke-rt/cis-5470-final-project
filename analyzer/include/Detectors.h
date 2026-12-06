@@ -10,37 +10,37 @@ namespace interval {
 
 struct Finding {
   std::string Kind;
-  const Instruction* Inst;
+  const Instruction *Inst;
   std::string Detail;
 };
 
 class Detector {
- public:
-  explicit Detector(const FunctionAnalyzer& A) : A(A) {}
+public:
+  explicit Detector(const FunctionAnalyzer &A) : A(A) {}
   virtual ~Detector() = default;
-  virtual void visit(const Instruction& I, const State& St) = 0;
+  virtual void visit(const Instruction &I, const State &St) = 0;
 
   std::vector<Finding> Findings;
 
- protected:
-  const FunctionAnalyzer& A;
+protected:
+  const FunctionAnalyzer &A;
 };
 
 class OverflowDetector : public Detector {
- public:
+public:
   using Detector::Detector;
-  void visit(const Instruction& I, const State& St) override;
+  void visit(const Instruction &I, const State &St) override;
 };
 
 class OOBDetector : public Detector {
- public:
+public:
   using Detector::Detector;
-  void visit(const Instruction& I, const State& St) override;
+  void visit(const Instruction &I, const State &St) override;
 
- private:
-  void checkSubobject(const Instruction& I, const Value* Ptr, const State& St);
+private:
+  void checkSubobject(const Instruction &I, const Value *Ptr, const State &St);
 };
 
-}
+} // namespace interval
 
 #endif

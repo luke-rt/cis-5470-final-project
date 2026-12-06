@@ -29,10 +29,10 @@ struct Options {
 };
 
 struct MemoryObject {
-  const Value* Allocation;
+  const Value *Allocation;
   std::optional<Bound> ByteSize; // none means it is not modeled
 
-  Type* slotType() const; // nullptr for other objects
+  Type *slotType() const; // nullptr for other objects
 };
 
 // byte offset into an object. every value is Rem % Stride.
@@ -42,147 +42,124 @@ struct Offset {
   Bound Rem = 0;
 
   static Offset constant(Bound C);
-  static Offset join(const Offset& A, const Offset& B);
-  static Offset widen(const Offset& Old, const Offset& New);
-  static Offset narrow(const Offset& Old, const Offset& New);
+  static Offset join(const Offset &A, const Offset &B);
+  static Offset widen(const Offset &Old, const Offset &New);
+  static Offset narrow(const Offset &Old, const Offset &New);
   // offset + Delta * Scale
-  Offset add(const Interval& Delta, Bound Scale) const;
+  Offset add(const Interval &Delta, Bound Scale) const;
   // intersect with R and round to the stride
-  Offset meet(const Interval& R) const;
+  Offset meet(const Interval &R) const;
 
-  bool isBottom() const {
-    return Range.isBottom();
-  }
-  bool isZero() const {
-    return Range == Interval::constant(0);
-  }
-  bool operator==(const Offset& O) const {
-    return Range == O.Range && Stride == O.Stride && Rem == O.Rem;
-  }
-  bool operator!=(const Offset& O) const {
-    return !(*this == O);
-  }
+  bool isBottom() const { return Range.isBottom(); }
+  bool isZero() const { return Range == Interval::constant(0); }
+  bool operator==(const Offset &O) const { return Range == O.Range && Stride == O.Stride && Rem == O.Rem; }
+  bool operator!=(const Offset &O) const { return !(*this == O); }
   std::string str() const;
 };
 
 struct PointsTo {
   bool Unknown = false; // if true, allows targets outside of this set (arguments, external calls, unsupported ptr vals)
-  std::map<const MemoryObject*, Offset> Targets;
+  std::map<const MemoryObject *, Offset> Targets;
 
   static PointsTo unknown();
-  static PointsTo address(const MemoryObject* Object);
-  static PointsTo join(const PointsTo& A, const PointsTo& B);
-  static PointsTo widen(const PointsTo& Old, const PointsTo& New);
-  static PointsTo narrow(const PointsTo& Old, const PointsTo& New);
+  static PointsTo address(const MemoryObject *Object);
+  static PointsTo join(const PointsTo &A, const PointsTo &B);
+  static PointsTo widen(const PointsTo &Old, const PointsTo &New);
+  static PointsTo narrow(const PointsTo &Old, const PointsTo &New);
   bool isSingleton() const;
-  bool operator==(const PointsTo& O) const {
-    return Unknown == O.Unknown && Targets == O.Targets;
-  }
+  bool operator==(const PointsTo &O) const { return Unknown == O.Unknown && Targets == O.Targets; }
 };
 
 struct State {
   bool Reachable = false;
-  std::map<const Value*, Interval> Vals;
-  //alloca key holds the slots contents not address
-  std::map<const Value*, PointsTo> Pointers;
-  std::set<const MemoryObject*> Escaped;
+  std::map<const Value *, Interval> Vals;
+  // alloca key holds the slots contents not address
+  std::map<const Value *, PointsTo> Pointers;
+  std::set<const MemoryObject *> Escaped;
   // byte offset and width of an element known to be 0
-  std::map<const MemoryObject*, std::pair<Bound, Bound>> Terminators;
+  std::map<const MemoryObject *, std::pair<Bound, Bound>> Terminators;
 
-  Interval get(const Value* V) const {
+  Interval get(const Value *V) const {
     auto It = Vals.find(V);
     return It == Vals.end() ? Interval::bottom() : It->second;
   }
-  void set(const Value* V, const Interval& I) {
+  void set(const Value *V, const Interval &I) {
     if (I.isBottom())
       Vals.erase(V);
     else
       Vals[V] = I;
   }
-  PointsTo getPointer(const Value* V) const {
+  PointsTo getPointer(const Value *V) const {
     auto It = Pointers.find(V);
     return It == Pointers.end() ? PointsTo() : It->second;
   }
-  void setPointer(const Value* V, const PointsTo& P) {
+  void setPointer(const Value *V, const PointsTo &P) {
     if (!P.Unknown && P.Targets.empty())
       Pointers.erase(V);
     else
       Pointers[V] = P;
   }
-  bool operator==(const State& O) const {
-    return Reachable == O.Reachable &&
-           (!Reachable || (Vals == O.Vals && Pointers == O.Pointers && Escaped == O.Escaped &&
-                           Terminators == O.Terminators));
+  bool operator==(const State &O) const {
+    return Reachable == O.Reachable && (!Reachable || (Vals == O.Vals && Pointers == O.Pointers &&
+                                                       Escaped == O.Escaped && Terminators == O.Terminators));
   }
-  bool operator!=(const State& O) const {
-    return !(*this == O);
-  }
+  bool operator!=(const State &O) const { return !(*this == O); }
 };
 
 class FunctionAnalyzer {
- public:
-  FunctionAnalyzer(Function& F, const Options& Opt) : F(F), Opt(Opt) {}
+public:
+  FunctionAnalyzer(Function &F, const Options &Opt) : F(F), Opt(Opt) {}
   void run();
 
-  const std::map<const BasicBlock*, State>& in() const {
-    return In;
-  }
-  const std::map<const BasicBlock*, State>& out() const {
-    return Out;
-  }
-  void forEachInstruction(
-      function_ref<void(const Instruction&, const State&)> Visit) const;
+  const std::map<const BasicBlock *, State> &in() const { return In; }
+  const std::map<const BasicBlock *, State> &out() const { return Out; }
+  void forEachInstruction(function_ref<void(const Instruction &, const State &)> Visit) const;
 
-  const Function& function() const {
-    return F;
-  }
-  const Options& options() const {
-    return Opt;
-  }
-  Interval eval(const Value* V, const State& St) const;
-  PointsTo evalPointer(const Value* V, const State& St) const;
-  PointsTo evalGEP(const GEPOperator* GEP, const State& St) const;
-  Interval evalBinary(const BinaryOperator* BO, const State& St, Interval* Exact) const;
+  const Function &function() const { return F; }
+  const Options &options() const { return Opt; }
+  Interval eval(const Value *V, const State &St) const;
+  PointsTo evalPointer(const Value *V, const State &St) const;
+  PointsTo evalGEP(const GEPOperator *GEP, const State &St) const;
+  Interval evalBinary(const BinaryOperator *BO, const State &St, Interval *Exact) const;
 
   unsigned BlockVisits = 0;
 
- private:
-  Function& F;
+private:
+  Function &F;
   Options Opt;
-  std::map<const Value*, MemoryObject> Objects;
-  std::map<const BasicBlock*, State> In, Out;
-  std::set<const BasicBlock*> Headers;
-  std::vector<const BasicBlock*> Order;
+  std::map<const Value *, MemoryObject> Objects;
+  std::map<const BasicBlock *, State> In, Out;
+  std::set<const BasicBlock *> Headers;
+  std::vector<const BasicBlock *> Order;
 
-  State computeIn(const BasicBlock* B) const;
+  State computeIn(const BasicBlock *B) const;
   State initialState() const;
   void dump() const;
-  void narrow(const std::vector<const BasicBlock*>& Order);
+  void narrow(const std::vector<const BasicBlock *> &Order);
 
   void initializeMemoryObjects();
-  const MemoryObject* getMemoryObject(const Value* Allocation) const;
-  void loadMemory(const LoadInst* Load, State& St) const;
-  void storeMemory(const StoreInst* Store, State& St) const;
-  void clobberMemory(const PointsTo& P, State& St, bool Escape = false) const;
-  void escapeMemory(const PointsTo& P, State& St) const;
-  Interval stringLength(const CallInst* Call, Bound Element, const State& St) const;
-  void transfer(const Instruction& I, State& St) const;
-  State transferBlock(const BasicBlock& B, State St) const;
+  const MemoryObject *getMemoryObject(const Value *Allocation) const;
+  void loadMemory(const LoadInst *Load, State &St) const;
+  void storeMemory(const StoreInst *Store, State &St) const;
+  void clobberMemory(const PointsTo &P, State &St, bool Escape = false) const;
+  void escapeMemory(const PointsTo &P, State &St) const;
+  Interval stringLength(const CallInst *Call, Bound Element, const State &St) const;
+  void transfer(const Instruction &I, State &St) const;
+  State transferBlock(const BasicBlock &B, State St) const;
 
-  void refineEdge(State& St, const BasicBlock* Pred, const BasicBlock* Succ) const;
-  void refineFloatEdge(State& St, const FCmpInst* Cmp, bool TrueEdge, const BranchInst* Br) const;
-  void refineValue(State& St, const Value* V, Interval I, const BranchInst* Br) const;
-  void refinePointerEdge(State& St, const ICmpInst* Cmp, CmpInst::Predicate P,
-                         const BranchInst* Br) const;
+  void refineEdge(State &St, const BasicBlock *Pred, const BasicBlock *Succ) const;
+  void refineFloatEdge(State &St, const FCmpInst *Cmp, bool TrueEdge, const BranchInst *Br) const;
+  void refineValue(State &St, const Value *V, Interval I, const BranchInst *Br) const;
+  void refinePointerEdge(State &St, const ICmpInst *Cmp, CmpInst::Predicate P, const BranchInst *Br) const;
 };
 
-Interval rangeOfType(const Type* T);
-bool isScalarSlot(const Value* V);
-const Value* absArgument(const Value* V);
-bool writesMemory(const CallInst* Call);
-Interval absOf(const Interval& X, const Type* T);
-std::optional<std::pair<double, double>> constFloat(const Value* V);
+Interval rangeOfType(const Type *T);
+bool isScalarSlot(const Value *V);
+const Value *absArgument(const Value *V);
+bool writesMemory(const CallInst *Call);
+Interval absOf(const Interval &X, const Type *T);
+std::optional<std::pair<double, double>> constFloat(const Value *V);
 
-}
+} // namespace interval
 
 #endif

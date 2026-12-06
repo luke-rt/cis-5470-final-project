@@ -6,12 +6,8 @@ namespace interval {
 
 namespace {
 
-Bound clamp(Bound B) {
-  return B >= INF ? INF : (B <= -INF ? -INF : B);
-}
-bool isInf(Bound B) {
-  return B >= INF || B <= -INF;
-}
+Bound clamp(Bound B) { return B >= INF ? INF : (B <= -INF ? -INF : B); }
+bool isInf(Bound B) { return B >= INF || B <= -INF; }
 
 Bound mulB(Bound X, Bound Y) {
   if (X == 0 || Y == 0)
@@ -31,7 +27,7 @@ Bound divB(Bound X, Bound Y) {
   return X / Y;
 }
 
-Interval corners(const Interval& X, const Interval& Y, Bound (*Op)(Bound, Bound)) {
+Interval corners(const Interval &X, const Interval &Y, Bound (*Op)(Bound, Bound)) {
   Bound V[4] = {Op(X.Lo, Y.Lo), Op(X.Lo, Y.Hi), Op(X.Hi, Y.Lo), Op(X.Hi, Y.Hi)};
   return Interval::of(*std::min_element(V, V + 4), *std::max_element(V, V + 4));
 }
@@ -51,7 +47,7 @@ std::string boundStr(Bound B) {
   return Neg ? "-" + S : S;
 }
 
-}
+} // namespace
 
 Interval Interval::of(Bound L, Bound H) {
   Interval I;
@@ -73,7 +69,7 @@ Interval Interval::ofBits(unsigned W) {
   return of(-((Bound)1 << (W - 1)), ((Bound)1 << (W - 1)) - 1);
 }
 
-bool Interval::subsetOf(const Interval& O) const {
+bool Interval::subsetOf(const Interval &O) const {
   if (Bot)
     return true;
   if (O.Bot)
@@ -81,7 +77,7 @@ bool Interval::subsetOf(const Interval& O) const {
   return O.Lo <= Lo && Hi <= O.Hi;
 }
 
-Interval Interval::join(const Interval& A, const Interval& B) {
+Interval Interval::join(const Interval &A, const Interval &B) {
   if (A.Bot)
     return B;
   if (B.Bot)
@@ -89,13 +85,13 @@ Interval Interval::join(const Interval& A, const Interval& B) {
   return of(std::min(A.Lo, B.Lo), std::max(A.Hi, B.Hi));
 }
 
-Interval Interval::meet(const Interval& A, const Interval& B) {
+Interval Interval::meet(const Interval &A, const Interval &B) {
   if (A.Bot || B.Bot)
     return bottom();
   return of(std::max(A.Lo, B.Lo), std::min(A.Hi, B.Hi));
 }
 
-Interval Interval::widen(const Interval& Old, const Interval& New) {
+Interval Interval::widen(const Interval &Old, const Interval &New) {
   if (Old.Bot)
     return New;
   if (New.Bot)
@@ -103,7 +99,7 @@ Interval Interval::widen(const Interval& Old, const Interval& New) {
   return of(New.Lo < Old.Lo ? -INF : Old.Lo, New.Hi > Old.Hi ? INF : Old.Hi);
 }
 
-Interval Interval::narrow(const Interval& Old, const Interval& New, const Interval& Limits) {
+Interval Interval::narrow(const Interval &Old, const Interval &New, const Interval &Limits) {
   if (Old.Bot || New.Bot)
     return bottom();
   if (!New.subsetOf(Old))
@@ -113,7 +109,7 @@ Interval Interval::narrow(const Interval& Old, const Interval& New, const Interv
   return of(L, H);
 }
 
-Interval Interval::add(const Interval& A, const Interval& B) {
+Interval Interval::add(const Interval &A, const Interval &B) {
   if (A.Bot || B.Bot)
     return bottom();
   Bound L = (A.Lo <= -INF || B.Lo <= -INF) ? -INF : A.Lo + B.Lo;
@@ -121,19 +117,19 @@ Interval Interval::add(const Interval& A, const Interval& B) {
   return of(L, H);
 }
 
-Interval Interval::sub(const Interval& A, const Interval& B) {
+Interval Interval::sub(const Interval &A, const Interval &B) {
   if (A.Bot || B.Bot)
     return bottom();
   return add(A, of(-B.Hi, -B.Lo));
 }
 
-Interval Interval::mul(const Interval& A, const Interval& B) {
+Interval Interval::mul(const Interval &A, const Interval &B) {
   if (A.Bot || B.Bot)
     return bottom();
   return corners(A, B, mulB);
 }
 
-Interval Interval::sdiv(const Interval& A, const Interval& B) {
+Interval Interval::sdiv(const Interval &A, const Interval &B) {
   if (A.Bot || B.Bot)
     return bottom();
   Interval Neg = meet(B, of(-INF, -1)), Pos = meet(B, of(1, INF));
@@ -151,4 +147,4 @@ std::string Interval::str() const {
   return "[" + boundStr(Lo) + ", " + boundStr(Hi) + "]";
 }
 
-}
+} // namespace interval
