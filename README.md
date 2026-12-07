@@ -37,6 +37,7 @@ All features are enabled by default. Features can be disabled with pass options:
 - pointer aliasing: `no-pointers`
 - constant-size heap arrays: `no-const-heap`
 - struct field / inner array bounds: `no-subobject`
+- interprocedural analysis: `no-interproc`
 
 Note that heap tracking requires pointer analysis; disabling pointer analysis also disables heap tracking.
 
@@ -78,6 +79,8 @@ C file ──clang──▶ LLVM IR ──▶ range analysis (worklist, as in La
 | `analyzer/src/Transfer.cpp` | what each instruction does to the ranges |
 | `analyzer/src/Pointers.cpp` | local pointer targets, byte offsets, and indirect memory accesses |
 | `analyzer/src/Refine.cpp` | branch refinement using `if` and loop conditions |
+| `analyzer/src/Interprocedural.cpp` | per-call-site callee analysis: argument/return ranges, shared memory, recursion |
+| `analyzer/src/IntervalAnalysis.cpp` | pass entry point: root functions, pass options, JSON findings output |
 | `analyzer/include/Detectors.h` | the detector interface and the two detectors |
 | `analyzer/src/OverflowDetector.cpp` | the integer overflow check |
 | `analyzer/src/OOBDetector.cpp` | the whole-object and inner-array bounds checks |
