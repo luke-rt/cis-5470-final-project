@@ -71,6 +71,22 @@ cases. Only the upstream aggregate drivers (`main.cpp` / `main_linux.cpp`) are n
 individual tests. Sources missing from the manifest and partially missing groups
 stop planning rather than being silently dropped.
 
+Every case is analyzed, and the report scores two scopes. **All cases** uses every
+case. **Supported families** keeps only the test families whose bug pattern the analyzer
+is built to check, as listed in `SUPPORTED` in `scripts/juliet.py`. Families are chosen
+by name and the analyzer's design, never by its results:
+
+- CWE-190: signed `int`/`int64_t` arithmetic. `char`/`short` operands are promoted
+  to `int`, so their overflow happens in a narrowing store, which is not checked.
+  Unsigned arithmetic wraps and is not checked either.
+- CWE-121/122: explicit index (`CWE129_*`) and copy-loop (`*_loop`) accesses into
+  fixed stack arrays or constant-size `malloc` buffers. Library sinks (`memcpy`,
+  `strcpy`, `strcat`, `snprintf`, ...), `ALLOCA` storage, and C++ `new[]` storage
+  are not modeled.
+
+Supported families keep every flow variant, input source, and language. Changing the
+scope only requires rescoring (`python3 scripts/metrics.py --suite juliet`), not a rerun.
+
 The upstream manifest also references 24 cases whose files are entirely absent
 from the installed distribution. These unavailable entries are preserved in
 `selection.json` as `missing_cases`, reported separately, and not scored.

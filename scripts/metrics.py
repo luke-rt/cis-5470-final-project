@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from configs import CONFIGS
-from juliet import CATEGORIES, POLICY, cases, target_findings
+from juliet import CATEGORIES, POLICY, cases, supported, target_findings
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "benchmarks"
@@ -62,15 +62,16 @@ def report_local():
     print("\n".join(lines))
 
 
-JULIET_FIELDS = ["config", "cwe", "kind", "cases", "failed", "tp", "fp", "fn", "tn",
+JULIET_FIELDS = ["config", "scope", "cwe", "kind", "cases", "failed", "tp", "fp", "fn", "tn",
                  "precision", "recall", "analysis_ms", "other_warnings"]
+# "supported" restricts scoring to the families juliet.SUPPORTED names; "all" is every case.
+SCOPES = ("supported", "all")
 
 
 def score_juliet(plan, records, config):
     expected = {case["case"]: case for case in cases(plan)}
     seen, mismatches = set(), []
-    counts = {cwe: Counter() for cwe, _ in CATEGORIES.values()}
-    micros, other = Counter(), Counter()
+    counts = {(scope, cwe): Counter() for scope in SCOPES for cwe, _ in CATEGORIES.values()}
     for record in records:
         case_id = record["case"]
         if case_id in seen or case_id not in expected:
@@ -82,20 +83,26 @@ def score_juliet(plan, records, config):
                                     "analysis_error", "analysis_timeout"}:
             raise ValueError(f"{config}: invalid case status: {record['case']}")
 
-        cwe = record["cwe"]
-        counts[cwe]["cases"] += 1
+        in_scope = supported(record)
+        groups = [counts[scope, record["cwe"]] for scope in SCOPES if scope == "all" or in_scope]
+
+        def add(field, amount=1):
+            for group in groups:
+                group[field] += amount
+
+        add("cases")
         if record["status"] != "ok":
-            counts[cwe]["failed"] += 1
-            if config == "full":
+            add("failed")
+            if config == "full" and in_scope:
                 mismatches.append(f"- {record['status']}: `{record['case']}`")
             continue
         target = target_findings(record)
         buggy, flagged = bool(record["expected"]), bool(target)
         outcome = ("tp" if flagged else "fn") if buggy else ("fp" if flagged else "tn")
-        counts[cwe][outcome] += 1
-        micros[cwe] += sum(stat["time_us"] for stat in record["stats"])
-        other[cwe] += len(record["findings"]) - len(target)
-        if config == "full" and outcome in {"fp", "fn"}:
+        add(outcome)
+        add("time_us", sum(stat["time_us"] for stat in record["stats"]))
+        add("other", len(record["findings"]) - len(target))
+        if config == "full" and in_scope and outcome in {"fp", "fn"}:
             detail = f"manifest locations {record['expected']}" if buggy else "expected no target warning"
             mismatches.append(f"- {'missed' if buggy else 'false positive'} {record['kind']}: "
                               f"`{record['case']}` ({detail})")
@@ -103,14 +110,16 @@ def score_juliet(plan, records, config):
         raise ValueError(f"{config}: missing Juliet cases; rerun benchmarks")
 
     rows = []
-    for cwe, kind in CATEGORIES.values():
-        group = counts[cwe]
+    for scope, cwe in counts:
+        group = counts[scope, cwe]
+        kind = next(k for c, k in CATEGORIES.values() if c == cwe)
         tp, fp, fn = group["tp"], group["fp"], group["fn"]
-        rows.append({"config": config, "cwe": cwe, "kind": kind, "cases": group["cases"],
+        rows.append({"config": config, "scope": scope, "cwe": cwe, "kind": kind,
+                     "cases": group["cases"],
                      "failed": group["failed"], "tp": tp, "fp": fp, "fn": fn, "tn": group["tn"],
                      "precision": round(tp / (tp + fp), 2) if tp + fp else None,
                      "recall": round(tp / (tp + fn), 2) if tp + fn else None,
-                     "analysis_ms": round(micros[cwe] / 1000, 2), "other_warnings": other[cwe]})
+                     "analysis_ms": round(group["time_us"] / 1000, 2), "other_warnings": group["other"]})
     return rows, mismatches
 
 
@@ -140,17 +149,36 @@ def report_juliet():
                   "The table counts good and bad variants separately.", "",
                   "Failed compilations/analyses are counted separately and excluded from accuracy "
                   "metrics. Other-category and shared-support warnings remain in raw output and "
-                  "are counted in the CSV's other_warnings column.", "",
-                  "| config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |",
-                  "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-        for row in rows:
-            values = [row[field] for field in JULIET_FIELDS if field != "other_warnings"]
-            lines.append("| " + " | ".join("n/a" if value is None else str(value) for value in values) + " |")
-        lines += ["", "The manifest groups, source/header hashes, and manifest hash are in "
+                  "are counted in the CSV's other_warnings column.", ""]
+        in_scope = Counter(test["cwe"] for test in plan["selected"] if supported(test))
+        titles = {
+            "supported": "## Supported families\n\n"
+                         "Only test families whose bug pattern the analyzer is built to check "
+                         "(`SUPPORTED` in `scripts/juliet.py`, chosen by family name, not by results): "
+                         "signed `int`/`int64_t` arithmetic for CWE-190; explicit index and copy-loop "
+                         "accesses into fixed stack arrays or constant-size `malloc` buffers for "
+                         "CWE-121/122. All flow variants, input sources, and languages of those families "
+                         "are kept. Manifest cases in scope: "
+                         + ", ".join(f"{in_scope[cwe]} CWE-{cwe}" for cwe, _ in CATEGORIES.values()) + ".",
+            "all": "## All cases\n\n"
+                   "Every available case, including library-call sinks (`memcpy`, `strcpy`, ...), "
+                   "`alloca`/`new[]` storage, and unsigned or narrow integer types, which the analyzer "
+                   "does not model and which count as misses.",
+        }
+        for scope in SCOPES:
+            lines += [titles[scope], "",
+                      "| config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |",
+                      "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+            for row in rows:
+                if row["scope"] == scope:
+                    values = [row[field] for field in JULIET_FIELDS if field not in {"scope", "other_warnings"}]
+                    lines.append("| " + " | ".join("n/a" if value is None else str(value) for value in values) + " |")
+            lines.append("")
+        lines += ["The manifest groups, source/header hashes, and manifest hash are in "
                   "`results/raw/juliet/selection.json`.", "",
                   f"Manifest entries with all files absent from the installed suite: {len(plan['missing_cases'])}. "
                   "These unavailable cases are listed in selection.json and are not scored.", "",
-                  f"Current mismatches and failures (full): {len(mismatches)}. "
+                  f"Current mismatches and failures (full, supported families): {len(mismatches)}. "
                   "First 100 shown; every case is recorded in `results/raw/juliet/full.jsonl`.",
                   *(mismatches[:100] or ["- none"]), ""]
     (ROOT / "results" / "juliet-metrics.md").write_text("\n".join(lines))

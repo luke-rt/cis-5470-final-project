@@ -1,6 +1,7 @@
 """Load every available manifest test in the three imported Juliet CWE directories."""
 
 import hashlib
+import re
 import xml.etree.ElementTree as ET
 from uuid import uuid4
 from pathlib import Path
@@ -13,6 +14,32 @@ CATEGORIES = {
     "CWE122_Heap_Based_Buffer_Overflow": (122, "OOB"),
 }
 POLICY = "all-c-cpp-v2"
+
+# Test families whose bug pattern the analyzer is built to check, decided from the
+# family name and the analyzer's design.
+#  - CWE-190: signed int/int64_t arithmetic (checked via nsw). char/short operands
+#    are promoted to int, so their overflow is a narrowing store, which is not
+#    checked; unsigned arithmetic wraps and is not checked.
+#  - CWE-121/122: explicit index or copy-loop accesses in user code, into a fixed
+#    stack array or a constant-size malloc/calloc buffer. Library sinks (memcpy,
+#    strcpy, strcat, snprintf, ...), ALLOCA storage (including CWE-121 CWE131_loop),
+#    and C++ new[] storage (CWE-122 cpp_ families) are not modeled.
+SUPPORTED = {
+    190: r"(?:int|int64_t)_\w+",
+    121: r"CWE129_\w+|CWE(?:193|805|806)_\w+_declare_loop",
+    122: r"c_CWE129_\w+|c_CWE(?:193|805|806)_\w+_loop|CWE131_loop",
+}
+FLOW_VARIANT = re.compile(r"_\d+(?:[a-z]|_bad|_good\w*)?$")
+
+
+def family(source):
+    """`CWE121_..__CWE805_int_declare_loop_54a.c` -> `CWE805_int_declare_loop`."""
+    stem = Path(source).name.split("__", 1)[-1].rsplit(".", 1)[0]
+    return FLOW_VARIANT.sub("", stem)
+
+
+def supported(test):
+    return re.fullmatch(SUPPORTED[test["cwe"]], family(test["sources"][0])) is not None
 
 
 def load_plan(root=JULIET):

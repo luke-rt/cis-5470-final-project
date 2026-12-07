@@ -6,6 +6,38 @@ Scores count cases, not individual warning locations. A target-category warning 
 
 Failed compilations/analyses are counted separately and excluded from accuracy metrics. Other-category and shared-support warnings remain in raw output and are counted in the CSV's other_warnings column.
 
+## Supported families
+
+Only test families whose bug pattern the analyzer is built to check (`SUPPORTED` in `scripts/juliet.py`, chosen by family name, not by results): signed `int`/`int64_t` arithmetic for CWE-190; explicit index and copy-loop accesses into fixed stack arrays or constant-size `malloc` buffers for CWE-121/122. All flow variants, input sources, and languages of those families are kept. Manifest cases in scope: 1980 CWE-190, 664 CWE-121, 768 CWE-122.
+
+| config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| full | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 837 | 0 | 1143 | 0.7 | 1.0 | 2115.97 |
+| full | 121 | OOB | 1328 | 0 | 552 | 242 | 112 | 422 | 0.7 | 0.83 | 1307.9 |
+| full | 122 | OOB | 1536 | 0 | 622 | 242 | 146 | 526 | 0.72 | 0.81 | 2618.12 |
+| no-refine | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 1980 | 0 | 0 | 0.5 | 1.0 | 2112.31 |
+| no-refine | 121 | OOB | 1328 | 0 | 664 | 664 | 0 | 0 | 0.5 | 1.0 | 1393.73 |
+| no-refine | 122 | OOB | 1536 | 0 | 768 | 768 | 0 | 0 | 0.5 | 1.0 | 3154.7 |
+| no-pointers | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 963 | 0 | 1017 | 0.67 | 1.0 | 938.57 |
+| no-pointers | 121 | OOB | 1328 | 0 | 464 | 372 | 200 | 292 | 0.56 | 0.7 | 530.12 |
+| no-pointers | 122 | OOB | 1536 | 0 | 288 | 288 | 480 | 480 | 0.5 | 0.38 | 1008.9 |
+| no-const-heap | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 837 | 0 | 1143 | 0.7 | 1.0 | 2107.57 |
+| no-const-heap | 121 | OOB | 1328 | 0 | 552 | 242 | 112 | 422 | 0.7 | 0.83 | 1307.37 |
+| no-const-heap | 122 | OOB | 1536 | 0 | 192 | 192 | 576 | 576 | 0.5 | 0.25 | 2200.24 |
+| no-narrow | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 837 | 0 | 1143 | 0.7 | 1.0 | 2040.44 |
+| no-narrow | 121 | OOB | 1328 | 0 | 552 | 242 | 112 | 422 | 0.7 | 0.83 | 1056.56 |
+| no-narrow | 122 | OOB | 1536 | 0 | 622 | 242 | 146 | 526 | 0.72 | 0.81 | 2022.07 |
+| no-subobject | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 837 | 0 | 1143 | 0.7 | 1.0 | 2119.2 |
+| no-subobject | 121 | OOB | 1328 | 0 | 552 | 242 | 112 | 422 | 0.7 | 0.83 | 1299.34 |
+| no-subobject | 122 | OOB | 1536 | 0 | 622 | 242 | 146 | 526 | 0.72 | 0.81 | 2631.32 |
+| no-interproc | 190 | INT_OVERFLOW | 3960 | 0 | 1980 | 1071 | 0 | 909 | 0.65 | 1.0 | 800.73 |
+| no-interproc | 121 | OOB | 1328 | 0 | 510 | 276 | 154 | 388 | 0.65 | 0.77 | 511.73 |
+| no-interproc | 122 | OOB | 1536 | 0 | 531 | 276 | 237 | 492 | 0.66 | 0.69 | 1117.85 |
+
+## All cases
+
+Every available case, including library-call sinks (`memcpy`, `strcpy`, ...), `alloca`/`new[]` storage, and unsigned or narrow integer types, which the analyzer does not model and which count as misses.
+
 | config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | full | 190 | INT_OVERFLOW | 7920 | 0 | 2412 | 1269 | 1548 | 2691 | 0.66 | 0.61 | 3795.2 |
@@ -34,7 +66,7 @@ The manifest groups, source/header hashes, and manifest hash are in `results/raw
 
 Manifest entries with all files absent from the installed suite: 24. These unavailable cases are listed in selection.json and are not scored.
 
-Current mismatches and failures (full): 12563. First 100 shown; every case is recorded in `results/raw/juliet/full.jsonl`.
+Current mismatches and failures (full, supported families): 1579. First 100 shown; every case is recorded in `results/raw/juliet/full.jsonl`.
 - false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_connect_socket_01.c::good` (expected no target warning)
 - false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_connect_socket_02.c::good` (expected no target warning)
 - false positive OOB: `CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_connect_socket_03.c::good` (expected no target warning)

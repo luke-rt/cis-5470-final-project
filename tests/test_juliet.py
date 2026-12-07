@@ -86,6 +86,25 @@ class JulietTests(unittest.TestCase):
         row = next(row for row in rows if row["cwe"] == 190)
         self.assertEqual((row["tp"], row["fn"], row["tn"]), (1, 1, 2))
 
+    def test_supported_scope_is_chosen_by_family_name(self):
+        self.add_case(["CWE190_Integer_Overflow__unsigned_int_max_add_01.c"])
+        plan, records = self.records()
+        rows, _ = metrics.score_juliet(plan, iter(records), "full")
+        cases = {row["scope"]: row["cases"] for row in rows if row["cwe"] == 190}
+        self.assertEqual(cases, {"supported": 2, "all": 4})
+
+        prefix = {121: "CWE121_Stack_Based_Buffer_Overflow__", 122: "CWE122_Heap_Based_Buffer_Overflow__"}
+        for cwe, name, expected in [
+                (121, "CWE805_int_declare_loop_54a.c", True),
+                (121, "CWE805_int_alloca_loop_01.c", False),
+                (121, "CWE131_loop_01.c", False),
+                (121, "CWE805_char_declare_memcpy_01.c", False),
+                (122, "CWE131_loop_83_goodG2B.cpp", True),
+                (122, "c_CWE129_large_01.c", True),
+                (122, "cpp_CWE129_large_01.cpp", False)]:
+            test = {"cwe": cwe, "sources": [f"s01/{prefix[cwe]}{name}"]}
+            self.assertEqual(juliet.supported(test), expected, name)
+
     def test_unlisted_sources_and_missing_companions_fail_instead_of_being_skipped(self):
         name = "CWE190_Integer_Overflow__extra_51b.c"
         self.add_case(["CWE190_Integer_Overflow__extra_51a.c", name], flaw_file=name)
