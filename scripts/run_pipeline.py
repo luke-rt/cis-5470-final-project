@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -14,6 +19,7 @@ BENCH = ROOT / "benchmarks"
 BUILD = ROOT / "build" / "ll"
 RAW = ROOT / "results" / "raw"
 PLUGIN = ROOT / "analyzer" / "build" / "IntervalPass.so"
+LLVM_LINK = shutil.which("llvm-link") or shutil.which("llvm-link-14") or "llvm-link"
 
 CLANG = ["clang", "-emit-llvm", "-S", "-g", "-O0", "-Xclang", "-disable-O0-optnone",
          "-fno-discard-value-names", "-w"]
@@ -62,7 +68,45 @@ def error_record(error, stage):
     return {"status": f"{stage}_{'timeout' if timed_out else 'error'}", "error": detail[-8000:]}
 
 
-def run_juliet(plan, timeout):
+def compile_juliet(case, directory, timeout):
+    modules = []
+    macro = "OMITGOOD" if case["variant"] == "bad" else "OMITBAD"
+    for index, source in enumerate(case["sources"]):
+        path = JULIET / "testcases" / source
+        ir = Path(directory) / f"{index}.ll"
+        compiler = "clang++" if path.suffix == ".cpp" else "clang"
+        command = [compiler, *CLANG[1:], "-I", str(JULIET / "testcasesupport"),
+                   f"-D{macro}", "-DINCLUDEMAIN", str(path), "-o", str(ir)]
+        subprocess.run(command, capture_output=True, text=True, check=True, timeout=timeout)
+        modules.append(ir)
+    if len(modules) == 1:
+        return modules[0]
+    linked = Path(directory) / "linked.ll"
+    subprocess.run([LLVM_LINK, "-S", *map(str, modules), "-o", str(linked)],
+                   capture_output=True, text=True, check=True, timeout=timeout)
+    return linked
+
+
+def run_juliet_case(case, timeout):
+    records = {name: {**case, "findings": [], "stats": [], "seconds": 0} for name in CONFIGS}
+    # Compile once per variant, run every configuration, then release its IR.
+    with tempfile.TemporaryDirectory(prefix="juliet-") as directory:
+        try:
+            ll = compile_juliet(case, directory, timeout)
+        except (subprocess.SubprocessError, OSError) as error:
+            for record in records.values():
+                record.update(error_record(error, "compile"))
+            return records
+        for name, passes in CONFIGS.items():
+            try:
+                findings, stats, seconds = analyze(ll, passes, timeout)
+                records[name].update(status="ok", findings=findings, stats=stats, seconds=seconds)
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+                records[name].update(error_record(error, "analysis"))
+    return records
+
+
+def run_juliet(plan, timeout, workers=4):
     raw = RAW / "juliet"
     raw.mkdir(parents=True, exist_ok=True)
     (raw / "selection.json").write_text(json.dumps(plan, indent=2) + "\n")
@@ -71,47 +115,33 @@ def run_juliet(plan, timeout):
         return
 
     jobs = list(cases(plan))
-    print(f"Compiling Juliet: {len(plan['selected'])} sources, {len(jobs)} good/bad cases...")
-    compiled = {}
-    for case in jobs:
-        ll = BUILD / "juliet" / Path(case["source"]).with_suffix(f".{case['variant']}.ll")
-        ll.parent.mkdir(parents=True, exist_ok=True)
-        macro = "OMITGOOD" if case["variant"] == "bad" else "OMITBAD"
-        command = [*CLANG, "-I", str(JULIET / "testcasesupport"), f"-D{macro}",
-                   "-DINCLUDEMAIN", str(JULIET / "testcases" / case["source"]), "-o", str(ll)]
-        try:
-            subprocess.run(command, capture_output=True, text=True, check=True, timeout=timeout)
-            compiled[case["case"]] = {"ll": ll}
-        except (subprocess.SubprocessError, OSError) as error:
-            compiled[case["case"]] = error_record(error, "compile")
-
-    for name, passes in CONFIGS.items():
-        records = []
-        for case in jobs:
-            record = {**case, "findings": [], "stats": [], "seconds": 0}
-            result = compiled[case["case"]]
-            if "ll" not in result:
-                record.update(result)
-            else:
-                try:
-                    findings, stats, seconds = analyze(result["ll"], passes, timeout)
-                    record.update(status="ok", findings=findings, stats=stats, seconds=seconds)
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
-                    record.update(error_record(error, "analysis"))
-            records.append(record)
-        (raw / f"{name}.jsonl").write_text(
-            "".join(json.dumps(record) + "\n" for record in records))
-        failed = sum(record["status"] != "ok" for record in records)
-        print(f"  juliet/{name}: {len(records) - failed} completed, {failed} failed")
+    print(f"Juliet: {len(plan['selected'])} manifest cases, {len(jobs)} good/bad variants, "
+          f"{workers} workers", flush=True)
+    counts = Counter()
+    with ExitStack() as stack:
+        outputs = {name: stack.enter_context((raw / f"{name}.jsonl").open("w")) for name in CONFIGS}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for index, records in enumerate(pool.map(lambda case: run_juliet_case(case, timeout), jobs), 1):
+                for name, record in records.items():
+                    outputs[name].write(json.dumps(record) + "\n")
+                    counts[name, record["status"]] += 1
+                if index % 200 == 0 or index == len(jobs):
+                    print(f"  Juliet: {index}/{len(jobs)} variants processed", flush=True)
+    for name in CONFIGS:
+        completed = counts[name, "ok"]
+        print(f"  juliet/{name}: {completed} completed, {len(jobs) - completed} failed")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Run local and/or Juliet benchmarks.")
     parser.add_argument("--suite", choices=("all", "local", "juliet"), default="all")
     parser.add_argument("--timeout", type=float, default=30, help="per-process time limit in seconds")
+    parser.add_argument("--jobs", type=int, default=4, help="concurrent Juliet variants (default: 4)")
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.jobs <= 0:
+        parser.error("--jobs must be positive")
     if not PLUGIN.exists():
         sys.exit(f"missing {PLUGIN}; run `make build` first")
 
@@ -127,7 +157,7 @@ def main():
     if args.suite != "juliet":
         run_local(args.timeout)
     if plan is not None:
-        run_juliet(plan, args.timeout)
+        run_juliet(plan, args.timeout, args.jobs)
 
 
 if __name__ == "__main__":

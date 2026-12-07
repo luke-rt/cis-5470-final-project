@@ -2,6 +2,7 @@ MAKEFLAGS += --no-builtin-rules
 PLUGIN := analyzer/build/IntervalPass.so
 SUITE ?= all
 TIMEOUT ?= 30
+JOBS ?= 4
 
 .PHONY: all build bench eval demo clean
 
@@ -13,7 +14,7 @@ build:
 	cd analyzer/build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Wno-dev > /dev/null && $(MAKE) --no-print-directory
 
 bench: build
-	python3 scripts/run_pipeline.py --suite $(SUITE) --timeout $(TIMEOUT)
+	python3 scripts/run_pipeline.py --suite $(SUITE) --timeout $(TIMEOUT) --jobs $(JOBS)
 
 eval:
 	python3 scripts/metrics.py --suite $(SUITE)

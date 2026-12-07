@@ -3,8 +3,8 @@
 ## NIST Juliet C/C++ 1.3
 
 The local Juliet copy contains the complete CWE-190, CWE-121, and CWE-122
-directories, including their C/C++ variants and companion headers. Test selection
-for the analyzer is defined in `scripts/juliet.py`.
+directories, including their C/C++ variants and companion headers. The runner
+loads their test groups directly from the upstream manifest in `scripts/juliet.py`.
 
 ### Populate the local copy
 
@@ -52,33 +52,41 @@ The complete `testcasesupport/` directory is retained.
 Without a local Juliet installation, the default `SUITE=all` runs the existing
 benchmarks and reports that Juliet was skipped. Explicit `SUITE=juliet` requires
 setup to be complete. `TIMEOUT=30` sets the time limit in seconds for each Juliet
-compiler/analyzer process and each local analyzer process.
+compiler, linker, or analyzer process and each local analyzer process.
+`JOBS=4` controls how many Juliet variants are processed concurrently. Each variant
+is compiled once and analyzed under every configuration before its temporary IR
+is deleted.
 
-### Selection
+### Cases
 
-The initial `baseline-c-v1` selection uses baseline, single-file `_01.c` cases:
+The `all-c-cpp-v2` policy includes every available manifest case in CWE-190,
+CWE-121, and CWE-122. There are no exclusions by analysis feature, source family,
+flow variant, or language: C++, unsigned arithmetic, library-copy sinks, socket
+inputs, `alloca`, and nonconstant allocation expressions are included.
 
-- CWE-190: signed `int`/`int64_t` addition, multiplication, squaring, and pre/post
-  increment with max, random, `fscanf`, or `fgets` sources where provided.
-- CWE-121/122: direct-index CWE-129 cases with large, random, `fscanf`, or `fgets`
-  inputs, plus explicit copying-loop families that do not use `alloca`.
+The imported suite contains 14,826 cases: 3,960 CWE-190, 4,944 CWE-121, and 5,922
+CWE-122. These use 23,945 C/C++ source files plus their companion headers. The
+manifest determines which files form one case, including multi-file C and C++
+cases. Only the upstream aggregate drivers (`main.cpp` / `main_linux.cpp`) are not
+individual tests. Sources missing from the manifest and partially missing groups
+stop planning rather than being silently dropped.
 
-For the imported 1.3 suite this selects 62 sources (35 overflow, 13 stack, 14
-heap). Selection is based on source families, independently of analyzer output.
-C++ cases, other flow variants (including multi-file cases), unsigned/narrowing
-overflow families, socket inputs, library-copy sinks, and `alloca` cases are outside
-this initial selection. Exclusion reasons are recorded in
-`results/raw/juliet/selection.json`. This is a subset evaluation, not a claim to
-support the entire three-CWE suite.
+The upstream manifest also references 24 cases whose files are entirely absent
+from the installed distribution. These unavailable entries are preserved in
+`selection.json` as `missing_cases`, reported separately, and not scored.
+All available case sources are covered.
 
 ### Compilation and ground truth
 
-Each selected source is compiled twice with the existing LLVM 14 `-O0 -g` flags:
+Each case is compiled twice with the existing LLVM 14 `-O0 -g` flags:
 `OMITGOOD` selects the bad variant, and `OMITBAD` selects the good variants.
 `INCLUDEMAIN` enables the corresponding entry point; the shared headers are found
-through `testcasesupport/`. No test executable is run. Support function bodies
-are not linked into these single-file analysis inputs; their calls retain the
-analyzer's existing external-call behavior. Upstream sources are not edited.
+through `testcasesupport/`. C sources use `clang`; C++ sources use `clang++`.
+Companion source files are compiled separately and combined with `llvm-link`
+(or `llvm-link-14`) into one analysis module. Case headers are included normally,
+not compiled as separate translation units. No test executable is run. Shared
+support function bodies are not linked; their calls retain the analyzer's existing
+external-call behavior. Upstream sources are not edited.
 
 The adapter reads `manifest.xml`, maps CWE-190 to `INT_OVERFLOW` and CWE-121/122 to
 `OOB`, and validates the flaw locations. Missing or invalid selected-test labels
@@ -89,25 +97,29 @@ safe helper functions and counts as one case.
 Juliet uses **case-level scoring**, separately from the local benchmarks' existing
 line-level scoring. Manifest locations sometimes identify the choice of an
 undersized buffer, while our checker reports the eventual access. Therefore,
-target-category warnings anywhere in the test source flag a Juliet case. This
-measures detection of the bug class within the case, not exact localization.
-Multiple warnings in a case count once. Other-category and support/header findings
+target-category warnings in any of the case's source files or own headers flag it.
+This measures detection of the bug class within the case, not exact localization.
+Multiple warnings in a case count once. Other-category and shared-support findings
 are retained in the raw results and counted separately from target warnings.
 
 ### Results and failures
 
-Juliet IR is written under `build/ll/juliet/`; per-configuration findings, statuses,
-and error messages are under `results/raw/juliet/`. `selection.json` preserves
-manifest labels, exclusion reasons, source hashes, and the manifest hash for that
+Per-configuration findings, statuses, and error messages are under
+`results/raw/juliet/`. `selection.json` preserves manifest groups, labels,
+source/header hashes, unavailable manifest entries, and the manifest hash for that
 run. The reporter uses this snapshot and rejects missing, duplicate, mismatched,
 or stale case records, including results left over from an interrupted prior run.
 
 Results are written to `results/juliet-metrics.md` and `results/juliet-metrics.csv`,
-with separate rows for each CWE and ablation. Compilation errors, analyzer errors,
-and timeouts are reported as failures and excluded from precision/recall; they do
-not count as successful safe cases. The runner continues through such failures so
-the report shows coverage for all selected cases. Inspect the failed count as well
-as accuracy. The original results remain in `results/metrics.md` and `.csv`.
+with separate rows for each CWE and ablation. Compilation/link errors, analyzer
+errors, and timeouts are reported as failures and excluded from precision/recall; they do
+not count as successful safe cases. Successfully analyzed buggy cases that produce
+no target warning count as misses, including unsupported analysis features.
+The runner continues through failures so the report shows coverage for all cases.
+Inspect the failed count as well
+as accuracy. The Markdown report shows the first 100 mismatches; all cases remain
+in the raw JSONL files. Old subset results must be rerun before scoring under the
+new policy. Local benchmark results remain in `results/metrics.md` and `.csv`.
 
 Regression checks for label handling, scoring, and failure accounting:
 

@@ -16,8 +16,8 @@ It primarily extends the Lab 6 dataflow analysis. Instead of tracking whether a 
 ./docker.sh make demo    # print the variable ranges for one benchmark
 ```
 
-`make all` also evaluates the installed Juliet subset and writes separate
-`results/juliet-metrics.md` / `.csv` reports. Use `SUITE=local` for only the existing
+`make all` also evaluates all installed Juliet cases in the three CWE categories
+and writes separate `results/juliet-metrics.md` / `.csv` reports. Use `SUITE=local` for only the existing
 benchmarks or `SUITE=juliet` for only Juliet. See the
 [Juliet selection and scoring notes](external/README.md#run-and-score-juliet).
 

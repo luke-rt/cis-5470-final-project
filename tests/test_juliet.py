@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -45,19 +46,96 @@ class JulietTests(unittest.TestCase):
     def warning(self, line=3, file=None, kind="INT_OVERFLOW"):
         return {"kind": kind, "file": file or self.name, "line": line, "func": "test"}
 
+    def add_case(self, names, flaw_file=None):
+        manifest = ET.parse(self.manifest)
+        case = ET.SubElement(manifest.getroot(), "testcase")
+        for name in names:
+            (self.source.parent / name).write_text("int value;\nvalue = 1;\nvalue++;\n")
+            file = ET.SubElement(case, "file", path=name)
+            if name == (flaw_file or names[0]):
+                ET.SubElement(file, "flaw", line="3", name="CWE-190: Integer Overflow")
+        manifest.write(self.manifest)
+
     def test_manifest_labels_are_independent_of_comments_and_good_variants(self):
         plan, records = self.records()
-        self.assertEqual(plan["selected"][0]["flaw_lines"], [3])
-        self.assertEqual(records[0]["expected"], [3])
-        self.assertEqual(records[1]["expected"], [])
+        labels = {f"CWE190_Integer_Overflow/{self.name}": [3]}
+        self.assertEqual(plan["selected"][0]["flaw_lines"], labels)
+        self.assertEqual(records[0]["expected"], labels)
+        self.assertEqual(records[1]["expected"], {})
 
-    def test_unsupported_sources_are_excluded_before_analysis(self):
+    def test_all_families_and_languages_are_included(self):
         for name in ("CWE190_Integer_Overflow__unsigned_int_max_add_01.c",
-                     "CWE190_Integer_Overflow__int_max_add_51a.c"):
-            (self.source.parent / name).write_text("int value;\n")
+                     "CWE190_Integer_Overflow__int_max_add_02.c",
+                     "CWE190_Integer_Overflow__alloca_loop_01.c",
+                     "CWE190_Integer_Overflow__int_max_add_01.cpp"):
+            self.add_case([name])
+        plan = juliet.load_plan(self.root)
+        self.assertEqual(len(plan["selected"]), 5)
+        self.assertNotIn("excluded", plan)
+
+    def test_multi_file_cases_keep_companion_labels_and_findings(self):
+        main = "CWE190_Integer_Overflow__int_max_add_51a.c"
+        sink = "CWE190_Integer_Overflow__int_max_add_51b.c"
+        self.add_case([main, sink], flaw_file=sink)
+        plan, records = self.records()
+        test = plan["selected"][1]
+        self.assertEqual(len(test["sources"]), 2)
+        self.assertEqual(test["flaw_lines"], {f"CWE190_Integer_Overflow/{sink}": [3]})
+        records[2]["findings"] = [self.warning(file=sink)]
+        rows, _ = metrics.score_juliet(plan, iter(records), "full")
+        row = next(row for row in rows if row["cwe"] == 190)
+        self.assertEqual((row["tp"], row["fn"], row["tn"]), (1, 1, 2))
+
+    def test_unlisted_sources_and_missing_companions_fail_instead_of_being_skipped(self):
+        name = "CWE190_Integer_Overflow__extra_51b.c"
+        self.add_case(["CWE190_Integer_Overflow__extra_51a.c", name], flaw_file=name)
+        extra = self.source.parent / name
+        extra.unlink()
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
+            juliet.load_plan(self.root)
+        extra.write_text("int value;\nvalue = 1;\nvalue++;\n")
+        (self.source.parent / "unlisted.cpp").write_text("int value;\n")
+        with self.assertRaisesRegex(ValueError, "missing manifest cases"):
+            juliet.load_plan(self.root)
+
+    def test_entirely_absent_manifest_cases_are_listed(self):
+        name = "CWE190_Integer_Overflow__missing_01.c"
+        self.add_case([name])
+        (self.source.parent / name).unlink()
         plan = juliet.load_plan(self.root)
         self.assertEqual(len(plan["selected"]), 1)
-        self.assertEqual(len(plan["excluded"]), 2)
+        self.assertEqual(plan["missing_cases"], [[name]])
+
+    def test_cpp_groups_compile_sources_and_link_them_but_do_not_compile_headers(self):
+        header, main, sink = "case.h", "case_a.cpp", "case_b.cpp"
+        self.add_case([header, main, sink], flaw_file=sink)
+        plan, records = self.records()
+        case = records[2]
+        self.assertEqual(len(plan["selected"][1]["sha256"]), 3)
+        self.assertEqual(len(case["sources"]), 2)
+        case["findings"] = [self.warning(file=header)]
+        self.assertEqual(len(juliet.target_findings(case)), 1)
+        with patch.object(run_pipeline.subprocess, "run") as run:
+            run_pipeline.compile_juliet(case, self.root, 30)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual([cmd[0] for cmd in commands], ["clang++", "clang++", run_pipeline.LLVM_LINK])
+        self.assertTrue(all("-DOMITGOOD" in cmd for cmd in commands[:2]))
+        self.assertFalse(any(arg.endswith(".h") for cmd in commands for arg in cmd))
+
+    def test_link_errors_are_reported_as_build_failures(self):
+        self.add_case(["case_a.c", "case_b.c"], flaw_file="case_b.c")
+        _, records = self.records()
+
+        def compile(command, **kwargs):
+            if command[0] == run_pipeline.LLVM_LINK:
+                raise subprocess.CalledProcessError(1, command, stderr="link failed")
+
+        with patch.multiple(run_pipeline, CONFIGS={"full": "interval<stats>"}), \
+                patch.object(run_pipeline.subprocess, "run", side_effect=compile), \
+                patch.object(run_pipeline, "analyze") as analyze:
+            result = run_pipeline.run_juliet_case(records[2], 30)
+        self.assertEqual(result["full"]["status"], "compile_error")
+        analyze.assert_not_called()
 
     def test_missing_and_invalid_labels_fail_instead_of_becoming_safe_cases(self):
         for label in ("", '<flaw line="999" name="CWE-190: Integer Overflow"/>'):

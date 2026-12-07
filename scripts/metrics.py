@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from configs import CONFIGS
-from juliet import CATEGORIES, cases, target_findings
+from juliet import CATEGORIES, POLICY, cases, target_findings
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "benchmarks"
@@ -68,43 +68,49 @@ JULIET_FIELDS = ["config", "cwe", "kind", "cases", "failed", "tp", "fp", "fn", "
 
 def score_juliet(plan, records, config):
     expected = {case["case"]: case for case in cases(plan)}
-    ids = [record["case"] for record in records]
-    if len(ids) != len(set(ids)) or set(ids) != set(expected):
-        raise ValueError(f"{config}: missing, duplicate, or unexpected Juliet cases; rerun benchmarks")
+    seen, mismatches = set(), []
+    counts = {cwe: Counter() for cwe, _ in CATEGORIES.values()}
+    micros, other = Counter(), Counter()
     for record in records:
+        case_id = record["case"]
+        if case_id in seen or case_id not in expected:
+            raise ValueError(f"{config}: duplicate or unexpected Juliet cases; rerun benchmarks")
+        seen.add(case_id)
         if any(record.get(key) != value for key, value in expected[record["case"]].items()):
             raise ValueError(f"{config}: case metadata disagrees with selection.json: {record['case']}")
         if record["status"] not in {"ok", "compile_error", "compile_timeout",
                                     "analysis_error", "analysis_timeout"}:
             raise ValueError(f"{config}: invalid case status: {record['case']}")
 
-    rows, mismatches = [], []
+        cwe = record["cwe"]
+        counts[cwe]["cases"] += 1
+        if record["status"] != "ok":
+            counts[cwe]["failed"] += 1
+            if config == "full":
+                mismatches.append(f"- {record['status']}: `{record['case']}`")
+            continue
+        target = target_findings(record)
+        buggy, flagged = bool(record["expected"]), bool(target)
+        outcome = ("tp" if flagged else "fn") if buggy else ("fp" if flagged else "tn")
+        counts[cwe][outcome] += 1
+        micros[cwe] += sum(stat["time_us"] for stat in record["stats"])
+        other[cwe] += len(record["findings"]) - len(target)
+        if config == "full" and outcome in {"fp", "fn"}:
+            detail = f"manifest locations {record['expected']}" if buggy else "expected no target warning"
+            mismatches.append(f"- {'missed' if buggy else 'false positive'} {record['kind']}: "
+                              f"`{record['case']}` ({detail})")
+    if seen != set(expected):
+        raise ValueError(f"{config}: missing Juliet cases; rerun benchmarks")
+
+    rows = []
     for cwe, kind in CATEGORIES.values():
-        group = [record for record in records if record["cwe"] == cwe]
-        counts = Counter()
-        micros, other = 0, 0
-        for record in group:
-            if record["status"] != "ok":
-                counts["failed"] += 1
-                if config == "full":
-                    mismatches.append(f"- {record['status']}: `{record['case']}`")
-                continue
-            target = target_findings(record)
-            buggy, flagged = bool(record["expected"]), bool(target)
-            outcome = ("tp" if flagged else "fn") if buggy else ("fp" if flagged else "tn")
-            counts[outcome] += 1
-            micros += sum(stat["time_us"] for stat in record["stats"])
-            other += len(record["findings"]) - len(target)
-            if config == "full" and outcome in {"fp", "fn"}:
-                detail = f"manifest lines {record['expected']}" if buggy else "expected no target warning"
-                mismatches.append(f"- {'missed' if buggy else 'false positive'} {kind}: "
-                                  f"`{record['case']}` ({detail})")
-        tp, fp, fn = counts["tp"], counts["fp"], counts["fn"]
-        rows.append({"config": config, "cwe": cwe, "kind": kind, "cases": len(group),
-                     "failed": counts["failed"], "tp": tp, "fp": fp, "fn": fn, "tn": counts["tn"],
+        group = counts[cwe]
+        tp, fp, fn = group["tp"], group["fp"], group["fn"]
+        rows.append({"config": config, "cwe": cwe, "kind": kind, "cases": group["cases"],
+                     "failed": group["failed"], "tp": tp, "fp": fp, "fn": fn, "tn": group["tn"],
                      "precision": round(tp / (tp + fp), 2) if tp + fp else None,
                      "recall": round(tp / (tp + fn), 2) if tp + fn else None,
-                     "analysis_ms": round(micros / 1000, 2), "other_warnings": other})
+                     "analysis_ms": round(micros[cwe] / 1000, 2), "other_warnings": other[cwe]})
     return rows, mismatches
 
 
@@ -116,32 +122,37 @@ def report_juliet():
     if not plan["available"]:
         lines += [f"Skipped: {plan['reason']}", ""]
     else:
+        if plan.get("policy") != POLICY:
+            raise ValueError("Juliet results use an older selection policy; rerun make bench SUITE=juliet")
         for config in CONFIGS:
-            records = [json.loads(line) for line in (raw / f"{config}.jsonl").read_text().splitlines()]
-            group, errors = score_juliet(plan, records, config)
+            with (raw / f"{config}.jsonl").open() as records:
+                group, errors = score_juliet(plan, (json.loads(line) for line in records), config)
             rows.extend(group)
             mismatches.extend(errors)
         lines += [f"Selection policy: `{plan['policy']}`. "
-                  f"{len(plan['selected'])} C sources, each compiled as a good and a bad case.", "",
+                  f"{len(plan['selected'])} manifest cases, each compiled as a good and a bad variant. "
+                  "All available C/C++ cases in CWE-190, CWE-121, and CWE-122 are included, "
+                  "with no feature exclusions.", "",
                   "Scores count cases, not individual warning locations. A target-category warning "
-                  "in the test source flags that case. Good cases expect no target warnings; bad "
+                  "in any of the case's files flags that case. Good cases expect no target warnings; bad "
                   "cases expect a target warning. Manifest locations are retained as evidence, "
-                  "but may identify an earlier buffer choice rather than the eventual access.", "",
+                  "but may identify an earlier buffer choice rather than the eventual access. "
+                  "The table counts good and bad variants separately.", "",
                   "Failed compilations/analyses are counted separately and excluded from accuracy "
-                  "metrics. Other-category and support/header warnings remain in raw output and "
+                  "metrics. Other-category and shared-support warnings remain in raw output and "
                   "are counted in the CSV's other_warnings column.", "",
                   "| config | CWE | kind | cases | failed | TP | FP | FN | TN | precision | recall | analysis time (ms) |",
                   "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for row in rows:
             values = [row[field] for field in JULIET_FIELDS if field != "other_warnings"]
             lines.append("| " + " | ".join("n/a" if value is None else str(value) for value in values) + " |")
-        lines += ["", "Excluded source files (selection is independent of analyzer output):", ""]
-        for reason, count in sorted(Counter(item["reason"] for item in plan["excluded"]).items()):
-            lines.append(f"- {count}: {reason}")
-        lines += [f"- {plan['excluded_cpp_files']}: C++ files", "",
-                  "The detailed selection, source hashes, and manifest hash are in "
+        lines += ["", "The manifest groups, source/header hashes, and manifest hash are in "
                   "`results/raw/juliet/selection.json`.", "",
-                  "Current mismatches and failures (full):", *(mismatches or ["- none"]), ""]
+                  f"Manifest entries with all files absent from the installed suite: {len(plan['missing_cases'])}. "
+                  "These unavailable cases are listed in selection.json and are not scored.", "",
+                  f"Current mismatches and failures (full): {len(mismatches)}. "
+                  "First 100 shown; every case is recorded in `results/raw/juliet/full.jsonl`.",
+                  *(mismatches[:100] or ["- none"]), ""]
     (ROOT / "results" / "juliet-metrics.md").write_text("\n".join(lines))
     with (ROOT / "results" / "juliet-metrics.csv").open("w", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=JULIET_FIELDS, lineterminator="\n")
